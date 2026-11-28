@@ -1,10 +1,10 @@
 import {assertInquiryOnly,verifyV3InquiryResponse} from "./guesty-nonblocking-contract.js";
 // Unwired execution candidate. No default fetch and no live execution.
-import {INQUIRY_URL} from "./guesty-nonblocking-live-test-candidate.js";
+import {INQUIRY_URL,LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
 import {classifyGuestyInquiryResponse} from "../scripts/guesty-inquiry-submission-adapter-offline.mjs";
 export const EXECUTION_ENABLED=false;
 export async function executeIsolatedInquiry({env,body,token,transport,expectedUnitTypeId}={}){
- if(!EXECUTION_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")
+ if(!EXECUTION_ENABLED||!LIVE_TEST_TRANSPORT_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")
  return {state:"blocked",reason:"execution_disabled",retryAutomatically:false};
  return executeWithInjectedTransport({body,token,transport,expectedUnitTypeId});
 }

@@ -1,4 +1,6 @@
 // Unwired candidate. No default network transport. Never enable without review.
+import {LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
+import {assertControlledEnvironment,assertControlledApproval,verifyControlledProvenance} from "./guesty-nonblocking-controlled-guard.js";
 import {EXECUTION_ENABLED,executeIsolatedInquiry} from "./guesty-nonblocking-execution-candidate.js";
 import {lookupBookingRequestListing} from "./booking-request-listings.js";
 import {prepareNonblockingInquiry} from "./guesty-nonblocking-inquiry-candidate.js";
@@ -6,11 +8,15 @@ import {executeInquiryClaimWithAudit} from "./guesty-d1-claim-executor.js";
 import {recordNonblockingOutcome} from "./guesty-nonblocking-outcome-candidate.js";
 export async function runIsolatedLiveCandidate({env,db,readQuote,readReservation,getToken,transport}={}){
  const stop=reason=>({state:"blocked",reason,retryAutomatically:false});
- if(!EXECUTION_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")return stop("execution_disabled");
- return runOrchestration({env,db,readQuote,readReservation,getToken,transport,send:executeIsolatedInquiry});
+ if(!EXECUTION_ENABLED||!LIVE_TEST_TRANSPORT_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")return stop("execution_disabled");
+ return runControlledOrchestration({env,db,readQuote,readReservation,getToken,transport,send:executeIsolatedInquiry});
+}
+// Controlled production-facing path always enforces the audited test identity.
+export function runControlledOrchestration(input={}){
+ return runOrchestration({...input,controlled:true});
 }
 // Dependency-injected testable core; production route retains hard gate.
-export async function runOrchestration({env,db,readQuote,readReservation,getToken,transport,send,clock=Date.now}={}){
+export async function runOrchestration({env,db,readQuote,readReservation,getToken,transport,send,clock=Date.now,controlled=false}={}){
  const stop=reason=>({state:"blocked",reason,retryAutomatically:false});
  if(typeof send!=="function")return stop("missing_sender");
  let a;try{a=JSON.parse(env.GUESTY_ISOLATED_APPROVAL_JSON)}catch{return stop("invalid_approval")}
@@ -26,8 +32,9 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
     expiresAt<=issuedAt||
     expiresAt-issuedAt>300000)
    return stop("approval_window_invalid");
- let record,prepared,token,quoteExpiry,listing;
+ let record,prepared,token,quoteExpiry,listing,quote;
  try{
+ if(controlled){assertControlledEnvironment(env);assertControlledApproval(a,clock());}
  record=await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(a.requestId).first();
  if(record?.request_id!==a.requestId||record.guesty_quote_id!==a.quoteId)return stop("record_mismatch");
   if(record.property_id!==a.propertyId||
@@ -35,8 +42,10 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
     record.check_out!==a.checkOut||
     record.guests!==a.guests)
    return stop("approved_booking_mismatch");
+ if(controlled)record=await verifyControlledProvenance({db,approval:a,record,now:clock()});
   listing=lookupBookingRequestListing(record.property_id);
- const quote=await readQuote(a.quoteId);
+ quote=await readQuote(a.quoteId);
+ if(controlled)record=await verifyControlledProvenance({db,approval:a,record,quote,now:clock()});
  quoteExpiry=Date.parse(quote?.expiresAt);
  if(!listing||quote?.unitTypeId!==listing)return stop("listing_mismatch");
  const names=String(record.guest_name??"").trim().split(/\s+/);
@@ -48,7 +57,14 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
  const claim=await executeInquiryClaimWithAudit({db,ids:{requestId:a.requestId,attemptId:a.attemptId,claimToken:a.claimToken},authorization:{approvedForDatabaseClaim:true,approvedRequestId:a.requestId,approvedAttemptId:a.attemptId}});
  if(!claim.claimed)return stop(claim.reason);
  let result;
- try{result=clock()>=Math.min(Date.parse(a.expiresAt),quoteExpiry)?{state:"manual_review",reference:null}:await send({env,body:prepared.body,token,transport,expectedUnitTypeId:listing});}catch{result={state:"uncertain",reference:null};}
+ try{
+ if(controlled){
+   const claimedRecord=await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(a.requestId).first();
+   await verifyControlledProvenance({db,approval:a,record:claimedRecord,quote,now:clock(),claimed:true});
+   if(prepared.body.ratePlanId!==a.ratePlanId)throw Error("controlled_rate_plan_mismatch");
+ }
+ result=clock()>=Math.min(Date.parse(a.expiresAt),quoteExpiry)?{state:"manual_review",reference:null}:await send({env,body:prepared.body,token,transport,expectedUnitTypeId:listing});
+ }catch{result={state:"uncertain",reference:null};}
  if(result?.state==="needs_verification"){
  try{
  const r=await readReservation(result.reference);

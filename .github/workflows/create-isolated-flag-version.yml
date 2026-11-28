@@ -619,3 +619,27 @@ jobs:
           console.log("PASS: isolated pending booking record verified");
           console.log(JSON.stringify(record));
           JS
+  execute_controlled_inquiry:
+    # Preparation only. Separate version, credential and live-test approvals required.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate controlled guard offline
+        run: node scripts/validate-nonblocking-controlled-guard.mjs
+      - name: Stop until separately reviewed activation mechanism is implemented
+        run: |
+          echo "Controlled invocation remains disabled; no external request authorized."
+          exit 1

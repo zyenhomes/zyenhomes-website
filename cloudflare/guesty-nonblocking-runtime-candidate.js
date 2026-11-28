@@ -1,8 +1,9 @@
 import {requestGuestyOpenApiToken} from "./guesty-open-api-auth.js";
+import {LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
 import {EXECUTION_ENABLED} from "./guesty-nonblocking-execution-candidate.js";
 // No production binding fallback. Transport must be supplied by reviewed caller.
 export function createIsolatedRuntime(env,transport){
- if(!EXECUTION_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")return null;
+ if(!EXECUTION_ENABLED||!LIVE_TEST_TRANSPORT_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")return null;
  const db=env.ISOLATED_BOOKING_DB;
  if(!db||typeof db.prepare!=="function"||typeof db.batch!=="function"||typeof transport!=="function")return null;
  let tokenPromise;

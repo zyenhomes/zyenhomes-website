@@ -45,3 +45,4 @@ jobs:
           node scripts/validate-controlled-guesty-quote-offline.mjs
           node scripts/validate-controlled-guesty-quote-claim-offline.mjs
           node scripts/validate-controlled-booking-record-offline.mjs
+          node scripts/validate-nonblocking-controlled-guard.mjs
