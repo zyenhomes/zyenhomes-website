@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import {DatabaseSync} from "node:sqlite";
+import {readFileSync} from "node:fs";
+import {DB} from "./nonblocking-upload-preflight.mjs";
+import {QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,openControlledBookingStore} from "./controlled-booking-record.mjs";
+const account="a".repeat(32),root="https://api.cloudflare.com/client/v4/accounts/"+account+"/d1/database/"+DB;
+const quoteId="1234567890abcdef12345678";
+const input={approvedQuoteId:quoteId,guest:{email:"test@example.invalid",phone:"+14165550100"}};
+function fixture(){
+  const db=new DatabaseSync(":memory:");
+  for(const path of ["migrations/0001_booking_requests.sql","migrations/0003_booking_request_guesty_quote_id.sql",
+    "migrations/0004_guesty_inquiry_sync_claims.sql","migrations/0005_booking_request_idempotency.sql",
+    "isolated-migrations/0001_controlled_quote_attempt.sql"])
+    db.exec(readFileSync(new URL("../cloudflare/"+path,import.meta.url),"utf8"));
+  let writes=0;
+  const options={account,token:"mock-token",transport:async(url,opts)=>{
+    assert.equal(opts.redirect,"error");
+    if(url===root){
+      assert.equal(opts.method,"GET");
+      return {ok:true,json:async()=>({success:true,result:{uuid:DB,name:"zyenhomes-booking-test"}})};
+    }
+    assert.equal(url,root+"/query");assert.equal(opts.method,"POST");
+    const {sql,params}=JSON.parse(opts.body);
+    if(sql===INSERT_RECORD_SQL)writes++;
+    else assert.ok(sql.startsWith("SELECT "));
+    const results=db.prepare(sql).all(...params);
+    const changes=sql===INSERT_RECORD_SQL?db.prepare("SELECT changes() AS n").get().n:0;
+    return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
+  }};
+  function seed({state="verified",expiry=new Date(Date.now()+600000).toISOString(),id=quoteId}={}){
+    db.prepare("INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents) VALUES (?,?,?,?,?,?,?,?,?)")
+      .run(QUOTE_TEST_KEY,"100","b".repeat(40),state,id,expiry,"test-rate-plan","CAD",157950);
+  }
+  return {db,options,seed,writes:()=>writes,count:()=>db.prepare("SELECT count(*) AS n FROM booking_requests").get().n};
+}
+let f=fixture(),store=await openControlledBookingStore(f.options);
+assert.deepEqual(await store.preflight(),{quoteAttempts:0,bookingRecords:0});
+assert.equal(f.writes(),0);
+await assert.rejects(()=>store.prepareRecord(input),/record_preflight_not_ready/);
+f.seed();
+const created=await store.prepareRecord(input);
+assert.equal(created.requestId,CONTROLLED_REQUEST_ID);
+assert.equal(created.ratePlanId,"test-rate-plan");
+assert.equal(created.totalCents,157950);
+assert.equal(f.count(),1);
+assert.equal(f.writes(),1);
+await assert.rejects(()=>store.prepareRecord(input),/record_preflight_not_ready/);
+assert.equal(f.writes(),1);
+f.db.close();
+for(const seed of [{state:"claimed"},{state:"uncertain"},{expiry:new Date(Date.now()-1000).toISOString()},{id:"abcdef1234567890abcdef12"}]){
+  f=fixture();f.seed(seed);store=await openControlledBookingStore(f.options);
+  await assert.rejects(()=>store.prepareRecord(input));
+  assert.equal(f.count(),0);assert.equal(f.writes(),0);f.db.close();
+}
+f=fixture();f.seed();store=await openControlledBookingStore(f.options);
+await assert.rejects(()=>store.prepareRecord({...input,guest:{email:"bad",phone:"123"}}));
+assert.equal(f.writes(),0);
+const duplicate=f.db.prepare("INSERT INTO booking_requests(request_id,property_id,guest_name,guest_email,guest_phone,check_in,check_out,guests,quote_total_cents,guesty_quote_id) VALUES(?,?,?,?,?,?,?,?,?,?)");
+duplicate.run("another-request","149-tyrolean","Other Test","other@example.invalid","+14165550100","2027-01-18","2027-01-20",6,157950,quoteId);
+await assert.rejects(()=>store.prepareRecord(input),/record_insert_unverified/);
+assert.equal(f.count(),1);f.db.close();
+f=fixture();f.seed();const real=f.options.transport;
+store=await openControlledBookingStore({...f.options,transport:async(url,opts)=>{
+  const r=await real(url,opts);
+  if(url.endsWith("/query")&&JSON.parse(opts.body).sql===INSERT_RECORD_SQL)throw Error("lost_response");
+  return r;
+}});
+await assert.rejects(()=>store.prepareRecord(input),/lost_response/);
+assert.equal(f.count(),1);
+store=await openControlledBookingStore(f.options);
+await assert.rejects(()=>store.prepareRecord(input),/record_preflight_not_ready/);
+assert.equal(f.writes(),1);f.db.close();
+f=fixture();f.db.exec("DROP TABLE controlled_quote_attempts");
+store=await openControlledBookingStore(f.options);
+await assert.rejects(()=>store.preflight(),/schema_missing/);
+assert.equal(f.writes(),0);f.db.close();
+console.log("PASS: isolated booking record preflight and exact verified quote provenance");
+console.log("PASS: pending inquiry-only record with no marketing consent and exact rate plan audit");
+console.log("PASS: expired, uncertain, mismatched and duplicate quote records rejected");
+console.log("PASS: lost insert response cannot cause a second record");

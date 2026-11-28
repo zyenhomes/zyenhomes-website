@@ -500,6 +500,7 @@ jobs:
         run: |
           node scripts/validate-controlled-guesty-quote-offline.mjs
           node scripts/validate-controlled-guesty-quote-claim-offline.mjs
+          node scripts/validate-controlled-booking-record-offline.mjs
 
       - name: Create one controlled Guesty quote
         env:
@@ -512,6 +513,16 @@ jobs:
           node --experimental-default-type=module <<'JS'
           import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
           import {createIsolatedQuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+
+          const bookingStore=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,
+            token:process.env.CLOUDFLARE_API_TOKEN,
+            transport:fetch
+          });
+          const preflight=await bookingStore.preflight();
+          if(preflight.quoteAttempts!==0||preflight.bookingRecords!==0)
+            throw Error("controlled_quote_preflight_not_empty");
 
           const store=await createIsolatedQuoteStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,
@@ -537,4 +548,74 @@ jobs:
           console.log("Total cents: "+quote.totalCents);
           console.log("Total CAD: "+(quote.totalCents/100).toFixed(2));
           JS
-
+  inspect_controlled_booking:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_CONTROLLED_BOOKING_PREREQUISITES' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read only isolated schema and counts
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const result=await store.preflight();
+          console.log("PASS: exact isolated database and required schema verified");
+          console.log("Controlled quote attempts: "+result.quoteAttempts);
+          console.log("Controlled booking records: "+result.bookingRecords);
+          JS
+  prepare_controlled_booking:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline booking record tests
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify exact record approval and prepare isolated record
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          const approval=process.env.APPROVAL?.split(" ");
+          if(process.env.GITHUB_RUN_ATTEMPT!=="1"||approval?.length!==3||
+             approval[0]!=="PREPARE_ONE_CONTROLLED_BOOKING"||approval[1]!==process.env.GITHUB_SHA||
+             !/^[a-f0-9]{24}$/i.test(approval[2]))
+            throw Error("record_approval_required");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const record=await store.prepareRecord({approvedQuoteId:approval[2],
+            guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
+          console.log("PASS: isolated pending booking record verified");
+          console.log(JSON.stringify(record));
+          JS
