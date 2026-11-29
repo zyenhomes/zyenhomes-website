@@ -101,6 +101,27 @@ export async function openControlledBookingStore({account,token,transport}={}){
   }
   return Object.freeze({
     preflight,
+    async readPreparedRecord({approvedQuoteId,guest,now=Date.now()}={}){
+      if(typeof approvedQuoteId!=="string"||!/^[a-f0-9]{24}$/i.test(approvedQuoteId)||!Number.isFinite(now))
+        throw Error("explicit_quote_id_required");
+      const g=contact(guest,approvedQuoteId);
+      const status=await preflight();
+      if(status.quoteAttempts!==1||status.bookingRecords!==1)throw Error("controlled_record_not_ready");
+      const qr=await query(READ_QUOTE_SQL,[QUOTE_TEST_KEY]);
+      const rr=await query(READ_RECORD_SQL,[CONTROLLED_REQUEST_ID]);
+      if(qr.results.length!==1||rr.results.length!==1)throw Error("controlled_record_not_ready");
+      const a=validateAudit(qr.results[0],now),row=rr.results[0];
+      const expected={request_id:CONTROLLED_REQUEST_ID,property_id:PROPERTY_ID,
+        guest_name:g.name,guest_email:g.email,guest_phone:g.phone,
+        check_in:TEST_BOOKING.checkIn,check_out:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,
+        quote_total_cents:a.total_cents,quote_currency:"CAD",request_status:"received",
+        guesty_sync_status:"pending",guesty_reference:null,marketing_consent:0,
+        guesty_quote_id:approvedQuoteId,guesty_sync_claim_token:null,guesty_sync_attempt_count:0};
+      if(a.quote_id!==approvedQuoteId||!Object.entries(expected).every(([k,v])=>row[k]===v))
+        throw Error("controlled_record_mismatch");
+      return Object.freeze({quoteId:a.quote_id,ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,
+        currency:"CAD",totalCents:a.total_cents});
+    },
     async prepareRecord({approvedQuoteId,guest,now=Date.now()}={}){
       if(typeof approvedQuoteId!=="string"||!/^[a-f0-9]{24}$/i.test(approvedQuoteId))
         throw Error("explicit_quote_id_required");

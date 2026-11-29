@@ -14,6 +14,14 @@ export function assertControlledEnvironment(env){
     DISABLED_FLAGS.some(key=>env[key]!=="false"))
    throw Error("controlled_environment_invalid");
 }
+// A release-specific absolute cutoff cannot be extended by a caller.
+export function assertControlledCutoff(env,approval,now){
+ const deadline=Date.parse(env?.GUESTY_CONTROLLED_EXECUTION_DEADLINE);
+ if(!Number.isFinite(now)||!Number.isFinite(deadline)||deadline<=now||
+    !Number.isFinite(Date.parse(approval?.expiresAt))||
+    Date.parse(approval.expiresAt)>deadline)
+   throw Error("controlled_execution_cutoff");
+}
 export function assertControlledApproval(a,now){
  if(!Number.isFinite(now)||a?.approved!==true||a.requestId!==CONTROLLED_REQUEST_ID||
     a.propertyId!==PROPERTY_ID||a.checkIn!==TEST_BOOKING.checkIn||

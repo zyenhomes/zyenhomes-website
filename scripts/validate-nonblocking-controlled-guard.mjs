@@ -27,6 +27,7 @@ function fixture(){
    rates:{ratePlans:[{ratePlan:{_id:a.ratePlanId,money:{currency:"CAD",invoiceItems:[{amount:1579.5}]}}}]}};
  const env={GUESTY_TEST_MODE:"controlled_live",GUESTY_ISOLATED_INQUIRY_TEST_ENABLED:"true",
    GUESTY_OPEN_API_AUTH_ENABLED:"true",GUESTY_EXPECTED_ACCOUNT_ID:a.accountId,
+   GUESTY_CONTROLLED_EXECUTION_DEADLINE:new Date(now+300000).toISOString(),
    ...Object.fromEntries(DISABLED_FLAGS.map(k=>[k,"false"])),GUESTY_ISOLATED_APPROVAL_JSON:JSON.stringify(a)};
  const db={prepare(sql){return {bind(...args){return {
    first:async()=>sql===READ_QUOTE_SQL?{...audit}:{...record},
@@ -62,6 +63,8 @@ for(const mutate of [
  f=>{f.record.guesty_reference=id},f=>{f.record.request_status="confirmed"},
  f=>{f.env.BOOKING_REQUESTS_ENABLED="true"},f=>{f.env.GUESTY_TEST_MODE="live"},
  f=>{f.env.GUESTY_EXPECTED_ACCOUNT_ID="wrong"},
+ f=>{f.env.GUESTY_CONTROLLED_EXECUTION_DEADLINE="invalid"},
+ f=>{f.env.GUESTY_CONTROLLED_EXECUTION_DEADLINE=new Date(now+1000).toISOString()},
  f=>{f.quote.rates.ratePlans[0].ratePlan._id="other"},
  f=>{f.quote.accountId="wrong"},f=>{f.quote.rates.ratePlans[0].ratePlan.money.invoiceItems[0].amount++}
 ]){
@@ -69,6 +72,7 @@ for(const mutate of [
  assert.equal(out.state,"blocked");assert.equal(f.counts().claims,0);assert.equal(f.counts().sends,0);
 }
 for(const mutate of [f=>{f.audit.rate_plan_id="changed"},f=>{f.record.guest_email="other@example.invalid"},
+ f=>{f.env.GUESTY_CONTROLLED_EXECUTION_DEADLINE=new Date(now).toISOString()},
  f=>f.advance(now+60000)]){
  f=fixture();const batch=f.db.batch;
  f.db.batch=async()=>{const result=await batch();mutate(f);return result};

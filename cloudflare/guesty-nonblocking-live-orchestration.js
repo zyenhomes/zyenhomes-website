@@ -1,6 +1,6 @@
 // Unwired candidate. No default network transport. Never enable without review.
 import {LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
-import {assertControlledEnvironment,assertControlledApproval,verifyControlledProvenance} from "./guesty-nonblocking-controlled-guard.js";
+import {assertControlledEnvironment,assertControlledApproval,assertControlledCutoff,verifyControlledProvenance} from "./guesty-nonblocking-controlled-guard.js";
 import {EXECUTION_ENABLED,executeIsolatedInquiry} from "./guesty-nonblocking-execution-candidate.js";
 import {lookupBookingRequestListing} from "./booking-request-listings.js";
 import {prepareNonblockingInquiry} from "./guesty-nonblocking-inquiry-candidate.js";
@@ -34,7 +34,7 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
    return stop("approval_window_invalid");
  let record,prepared,token,quoteExpiry,listing,quote;
  try{
- if(controlled){assertControlledEnvironment(env);assertControlledApproval(a,clock());}
+ if(controlled){assertControlledEnvironment(env);assertControlledApproval(a,clock());assertControlledCutoff(env,a,clock());}
  record=await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(a.requestId).first();
  if(record?.request_id!==a.requestId||record.guesty_quote_id!==a.quoteId)return stop("record_mismatch");
   if(record.property_id!==a.propertyId||
@@ -59,9 +59,12 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
  let result;
  try{
  if(controlled){
+   assertControlledEnvironment(env);
+   assertControlledCutoff(env,a,clock());
    const claimedRecord=await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(a.requestId).first();
    await verifyControlledProvenance({db,approval:a,record:claimedRecord,quote,now:clock(),claimed:true});
    if(prepared.body.ratePlanId!==a.ratePlanId)throw Error("controlled_rate_plan_mismatch");
+   assertControlledCutoff(env,a,clock());
  }
  result=clock()>=Math.min(Date.parse(a.expiresAt),quoteExpiry)?{state:"manual_review",reference:null}:await send({env,body:prepared.body,token,transport,expectedUnitTypeId:listing});
  }catch{result={state:"uncertain",reference:null};}

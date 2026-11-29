@@ -17,7 +17,7 @@ export default {
  return new Response(JSON.stringify({status:"running",mode:"isolated_candidate",liveWritesEnabled:false,databaseWritesEnabled:false}),{headers});
  }
  if(url.pathname==="/internal/inquiry-test"&&request.method==="POST"){
- return handleAuthenticatedInquiryTest(request,env);
+ return handleAuthenticatedInquiryTest(request,env,{entryEnabled:LIVE_EXECUTION_ENABLED});
  }
  return new Response(JSON.stringify({success:false,code:"ISOLATED_WRITES_DISABLED"}),{status:403,headers});
  }

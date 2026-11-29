@@ -8,6 +8,7 @@ on:
       - 'scripts/validate-controlled-guesty-quote-offline.mjs'
       - 'scripts/controlled-guesty-quote-claim.mjs'
       - 'scripts/controlled-booking-record.mjs'
+      - 'scripts/controlled-inquiry-invocation.mjs'
       - 'scripts/validate-controlled-booking-record-offline.mjs'
       - 'scripts/validate-controlled-guesty-quote-claim-offline.mjs'
       - 'cloudflare/isolated-migrations/0001_controlled_quote_attempt.sql'
@@ -46,3 +47,4 @@ jobs:
           node scripts/validate-controlled-guesty-quote-claim-offline.mjs
           node scripts/validate-controlled-booking-record-offline.mjs
           node scripts/validate-nonblocking-controlled-guard.mjs
+          node scripts/validate-nonblocking-controlled-invocation.mjs

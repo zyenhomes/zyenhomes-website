@@ -620,7 +620,7 @@ jobs:
           console.log(JSON.stringify(record));
           JS
   execute_controlled_inquiry:
-    # Preparation only. Separate version, credential and live-test approvals required.
+    # Disabled until explicit isolated activation and live inquiry approval.
     if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -637,9 +637,37 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate controlled guard offline
-        run: node scripts/validate-nonblocking-controlled-guard.mjs
-      - name: Stop until separately reviewed activation mechanism is implemented
+      - name: Validate controlled guard and invocation offline
         run: |
-          echo "Controlled invocation remains disabled; no external request authorized."
-          exit 1
+          node scripts/validate-nonblocking-controlled-guard.mjs
+          node scripts/validate-nonblocking-controlled-invocation.mjs
+      - name: Execute one explicitly approved controlled inquiry
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {verifyControlledDeployment,buildControlledApproval,invokeControlledInquiry} from "./scripts/controlled-inquiry-invocation.mjs";
+          const parts=process.env.APPROVAL?.split(" ");
+          if(process.env.GITHUB_RUN_ATTEMPT!=="1"||parts?.length!==6||
+             parts[0]!=="EXECUTE_ONE_CONTROLLED_INQUIRY"||parts[1]!==process.env.GITHUB_SHA||
+             !/^[a-f0-9]{24}$/i.test(parts[3])||!/^\d+$/.test(parts[5]))
+            throw Error("explicit_inquiry_approval_required");
+          const [,commit,candidate,quoteId,ratePlanId,cents]=parts;
+          const totalCents=Number(cents),guest={email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE};
+          const credentials={account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch};
+          const store=await openControlledBookingStore(credentials);
+          const record=await store.readPreparedRecord({approvedQuoteId:quoteId,guest});
+          const verified=await verifyControlledDeployment({...credentials,candidate});
+          const approval=buildControlledApproval({record,expectedQuoteId:quoteId,expectedRatePlanId:ratePlanId,
+            expectedTotalCents:totalCents,guest,runId:process.env.GITHUB_RUN_ID,deadline:verified.deadline});
+          const result=await invokeControlledInquiry({approval,token:process.env.CONTROLLED_INQUIRY_TOKEN,
+            transport:fetch,deadline:verified.deadline});
+          console.log("PASS: controlled inquiry reconciled; manual review required; no retry");
+          console.log(JSON.stringify(result));
+          JS

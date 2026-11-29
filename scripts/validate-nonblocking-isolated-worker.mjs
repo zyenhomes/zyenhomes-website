@@ -18,7 +18,7 @@ const run=createLocalMockHarness({db:{prepare(){touched++;throw Error("unexpecte
 assert.equal((await run()).state,"blocked");assert.equal(touched,0);
 
 const token="x".repeat(64);
-const env={GUESTY_ISOLATED_INQUIRY_TEST_ENABLED:"true",GUESTY_QUOTE_DIAGNOSTIC_ACCESS_TOKEN:token};
+const env={GUESTY_ISOLATED_INQUIRY_TEST_ENABLED:"true",GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN:token};
 for(const [auth,status,code] of [["Bearer wrong",401,"NOT_AUTHORIZED"],["Bearer "+token,403,"LIVE_EXECUTION_DISABLED"]]){
  const response=await worker.fetch(new Request(base+"/internal/inquiry-test",{method:"POST",headers:{Authorization:auth}}),env);
  assert.equal(response.status,status);assert.equal((await response.json()).code,code);
