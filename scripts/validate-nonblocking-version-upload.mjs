@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import {uploadOne} from "./nonblocking-version-upload.mjs";
-import {DB,FLAGS} from "./nonblocking-upload-preflight.mjs";
+import {DB,FLAGS,CONFIG,ACCOUNT_ID} from "./nonblocking-upload-preflight.mjs";
 function fixture(){
  const before=["GUESTY_OPEN_API_CLIENT_ID","GUESTY_OPEN_API_CLIENT_SECRET","GUESTY_BOOKING_ENGINE_CLIENT_ID","GUESTY_BOOKING_ENGINE_CLIENT_SECRET","GUESTY_QUOTE_DIAGNOSTIC_ACCESS_TOKEN"].map(name=>({name,type:"secret_text"}));
- const after=[...before,...Object.entries(FLAGS).map(([name,text])=>({name,text,type:"plain_text"})),{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB}];
+ const after=[...before,{name:"GUESTY_EXPECTED_ACCOUNT_ID",type:"plain_text",text:ACCOUNT_ID},...Object.entries(FLAGS).map(([name,text])=>({name,text,type:"plain_text"})),{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB}];
  let calls=0;
  const input={approvedVersion:"a",read:async path=>{
  if(path==="/deployments")return [{id:"deployment",created_on:"2026-01-01",versions:[{version_id:"a",percentage:100}]}];
@@ -11,7 +11,7 @@ function fixture(){
  if(path==="/versions/a")return {resources:{bindings:before}};
  if(path==="/versions/b")return {resources:{bindings:after}};
  throw Error("unexpected path");
- },upload:async args=>{calls++;assert.deepEqual(args,["versions","upload","--config","cloudflare/wrangler.nonblocking-isolated-review.toml"]) }};
+ },upload:async args=>{calls++;assert.deepEqual(args,["versions","upload","--config",CONFIG]) }};
  return {input,after,calls:()=>calls};
 }
 let f=fixture();assert.deepEqual(await uploadOne(f.input),{versionId:"b",deployed:false});assert.equal(f.calls(),1);
@@ -55,3 +55,12 @@ for(const invalid of [
 console.log("PASS: existing D1 baseline upload safety tests");
 
 console.log("PASS: simulated version-only upload");
+
+for(const value of ["wrong",undefined]){
+ f=fixture();
+ const index=f.after.findIndex(b=>b.name==="GUESTY_EXPECTED_ACCOUNT_ID");
+ if(value===undefined)f.after.splice(index,1);else f.after[index].text=value;
+ await assert.rejects(()=>uploadOne(f.input),/account_binding_mismatch/);
+ assert.equal(f.calls(),1);
+}
+console.log("PASS: simulated upload rejects missing or incorrect account");

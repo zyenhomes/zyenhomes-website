@@ -1,5 +1,5 @@
 // Manual execution only. Never deploy or retry an uncertain upload.
-import {TARGET,DB,planUpload,verifyCandidate} from "./nonblocking-upload-preflight.mjs";
+import {TARGET,DB,CONFIG,planUpload,verifyCandidate,verifyUploadConfig} from "./nonblocking-upload-preflight.mjs";
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 export async function uploadOne({read,upload,approvedVersion,approvedLatestVersion=approvedVersion}){
@@ -41,8 +41,7 @@ if(process.argv[1]&&import.meta.url===new URL("file://"+process.argv[1]).href){
  if(!/^[a-f0-9]{32}$/i.test(account??"")||!token||approvedVersion!==approvedBaseline||approvedLatestVersion!==approvedBaseline)throw Error("missing_configuration");
  const sha=spawnSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).stdout?.trim();
  if(!/^[a-f0-9]{40}$/.test(sha??"")||sha!==process.env.APPROVED_COMMIT)throw Error("commit_not_approved");
- const config=readFileSync("cloudflare/wrangler.nonblocking-isolated-review.toml","utf8");
- if(!config.includes('name = "'+TARGET+'"')||!config.includes('database_id = "'+DB+'"'))throw Error("config_mismatch");
+ verifyUploadConfig(readFileSync(CONFIG,"utf8"));
  const root="https://api.cloudflare.com/client/v4/accounts/"+account;
  async function get(path){const r=await fetch(root+path,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,Accept:"application/json"}});if(!r.ok)throw Error("inspection_failed");const j=await r.json();if(!j.success||!j.result)throw Error("inspection_failed");return j.result;}
  const db=await get("/d1/database/"+DB);if(db.uuid!==DB||db.name!=="zyenhomes-booking-test")throw Error("database_mismatch");

@@ -66,6 +66,7 @@ jobs:
           print("PASS: root status, GET rejection, empty POST rejection, unchanged active traffic")
           PY
   upload:
+    # Controlled-test configuration validated offline; keep disabled until remote baseline and explicit approval are reconciled.
     if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
