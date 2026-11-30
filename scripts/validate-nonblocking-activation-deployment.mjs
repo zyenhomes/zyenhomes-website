@@ -13,8 +13,9 @@ const b=[{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB},...Object.entries(FLAGS).m
 verifyRecovery({id:RESTORE,resources:{bindings:b}},RESTORE);
 assert.throws(()=>verifyRecovery({id:RESTORE,resources:{bindings:[...b,{name:"OTHER",type:"d1",id:DB}]}},RESTORE));
 const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
-for(const job of ["deploy_restricted_activation","restore_restricted_activation","execute_controlled_inquiry","upload_restricted_activation_version"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
-console.log("PASS: exact deployment target, fixed window, recovery target and disabled mutation gates");
+for(const job of ["restore_restricted_activation","execute_controlled_inquiry","upload_restricted_activation_version"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
+assert.ok(workflow.includes("DEPLOY_ONE_RESTRICTED_ACTIVATION {0} bb57f22b-3975-4f65-9de3-8965fdb84719 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f"));
+console.log("PASS: exact deployment authorization, fixed window and remaining disabled mutation gates");
 
 const {authorizeOperation,changeTrafficOnce}=await import("./run-controlled-activation-operation.mjs");
 const head="a".repeat(40),env={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"DEPLOY_ONE_RESTRICTED_ACTIVATION "+head+" "+CANDIDATE+" "+BUILD_SHA};
