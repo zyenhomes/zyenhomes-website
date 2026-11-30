@@ -51,3 +51,4 @@ jobs:
           node scripts/validate-nonblocking-activation-policy.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
+          node scripts/validate-nonblocking-activation-version-only.mjs

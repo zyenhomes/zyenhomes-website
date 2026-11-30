@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {planVersionOnly,verifyUploadedVersion,BUILD_SHA,START,CUTOFF} from "./controlled-activation-version-only.mjs";
+const now=Date.parse(START)-600000;
+assert.match(BUILD_SHA,/^[a-f0-9]{64}$/);
+assert.equal(Date.parse(CUTOFF)-Date.parse(START),900000);
+assert.throws(()=>planVersionOnly({account:"a".repeat(32),bundle:Buffer.from("tampered"),now}),/approved_bundle_or_window_mismatch/);
+assert.throws(()=>planVersionOnly({account:"a".repeat(32),bundle:Buffer.from("tampered"),now:Date.parse(START)}));
+assert.throws(()=>verifyUploadedVersion({candidate:"invalid"}));
+const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
+assert.match(workflow,/upload_restricted_activation_version:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
+assert.match(workflow,/execute_controlled_inquiry:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
+console.log("PASS: pinned checksum and window, negative upload validation, upload and inquiry jobs hard disabled");

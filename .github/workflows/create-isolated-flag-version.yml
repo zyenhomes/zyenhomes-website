@@ -884,6 +884,26 @@ jobs:
           console.log('Fixed window and source: '+JSON.stringify(JSON.parse(readFileSync(manifest,'utf8'))));
           JS
           echo 'PASS: dry run only; no Cloudflare upload or deployment'
+  upload_restricted_activation_version:
+    # Preparation only. No upload authorization or network mutation implementation.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    environment: guesty-webhook-activation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate pinned version-only request policy offline
+        run: node scripts/validate-nonblocking-activation-version-only.mjs
+      - name: Stop before any version upload
+        run: exit 1
+
   execute_controlled_inquiry:
     # Disabled until explicit isolated activation and live inquiry approval.
     if: ${{ false }}
