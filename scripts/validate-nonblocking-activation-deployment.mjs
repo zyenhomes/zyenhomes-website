@@ -15,3 +15,18 @@ assert.throws(()=>verifyRecovery({id:RESTORE,resources:{bindings:[...b,{name:"OT
 const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
 for(const job of ["deploy_restricted_activation","restore_restricted_activation","execute_controlled_inquiry","upload_restricted_activation_version"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
 console.log("PASS: exact deployment target, fixed window, recovery target and disabled mutation gates");
+
+const {authorizeOperation,changeTrafficOnce}=await import("./run-controlled-activation-operation.mjs");
+const head="a".repeat(40),env={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"DEPLOY_ONE_RESTRICTED_ACTIVATION "+head+" "+CANDIDATE+" "+BUILD_SHA};
+assert.doesNotThrow(()=>authorizeOperation(env,head,"deploy",now));
+assert.throws(()=>authorizeOperation(env,head,"inquiry",now));
+assert.throws(()=>authorizeOperation(env,head,"deploy",Date.parse(CUTOFF)));
+assert.throws(()=>authorizeOperation({...env,GITHUB_RUN_ATTEMPT:"2"},head,"deploy",now));
+assert.doesNotThrow(()=>authorizeOperation({...env,APPROVAL:"RESTORE_EXACT_DISABLED_WORKER "+head+" "+CANDIDATE+" "+BUILD_SHA},head,"restore",Date.parse(CUTOFF)+1000));
+let calls=0;
+const url="https://api.cloudflare.com/client/v4/accounts/"+"a".repeat(32)+"/workers/scripts/zyenhomes-guesty-auth-test-isolated2/deployments";
+const input={url,token:"mock",target:CANDIDATE,transport:async(u,o)=>{calls++;assert.equal(u,url);assert.equal(o.method,"POST");assert.deepEqual(JSON.parse(o.body),{strategy:"percentage",versions:[{version_id:CANDIDATE,percentage:100}]});return {ok:true,json:async()=>({success:true,result:{id:"mock"}})}}};
+assert.equal(await changeTrafficOnce(input),"mock");assert.equal(calls,1);
+await assert.rejects(()=>changeTrafficOnce({...input,target:"production"}));assert.equal(calls,1);
+await assert.rejects(()=>changeTrafficOnce({...input,transport:async()=>{calls++;throw Error("timeout")}}),/DO_NOT_RETRY/);assert.equal(calls,2);
+console.log("PASS: operation-specific authorization, restore after cutoff, one traffic request, no automatic mutation retry");

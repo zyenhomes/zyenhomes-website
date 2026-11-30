@@ -985,19 +985,7 @@ jobs:
           console.log(JSON.stringify(await inspectDeployment({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE},transport:fetch})));
           JS
   deploy_restricted_activation:
-    # Separate explicit deployment approval required; no mutation implementation yet.
-    if: ${{ false }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: exit 1
-  restore_restricted_activation:
-    # Separate explicit restoration approval required; no mutation implementation yet.
-    if: ${{ false }}
-    runs-on: ubuntu-latest
-    steps:
-      - run: exit 1
-  execute_controlled_inquiry:
-    # Disabled until explicit isolated activation and live inquiry approval.
+    # Disabled pending separate explicit deploy execution approval.
     if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1014,11 +1002,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate controlled guard and invocation offline
-        run: |
-          node scripts/validate-nonblocking-controlled-guard.mjs
-          node scripts/validate-nonblocking-controlled-invocation.mjs
-      - name: Execute one explicitly approved controlled inquiry
+      - name: Validate authorization and recovery offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute separately authorized deploy
         env:
           APPROVAL: ${{ inputs.confirmation }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -1026,26 +1012,62 @@ jobs:
           CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
-        run: |
-          node --input-type=module <<'JS'
-          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
-          import {verifyControlledDeployment,buildControlledApproval,invokeControlledInquiry} from "./scripts/controlled-inquiry-invocation.mjs";
-          import {execFileSync} from "node:child_process";
-          import {authorizeInquiry,assertPreparedInquiry} from "./scripts/authorize-controlled-inquiry.mjs";
-          import {APPROVED_QUOTE} from "./scripts/authorize-controlled-booking.mjs";
-          const {candidate,quoteId,ratePlanId,totalCents}=authorizeInquiry(process.env,execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim());
-          const guest={email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE};
-          const credentials={account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch};
-          const store=await openControlledBookingStore(credentials);
-          const record=await store.readPreparedRecord({approvedQuoteId:quoteId,guest,expectedAudit:APPROVED_QUOTE});
-          assertPreparedInquiry(record);
-          const audit=await store.inspectInquiryAudit();
-          if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)throw Error("inquiry_already_attempted_do_not_retry");
-          const verified=await verifyControlledDeployment({...credentials,candidate});
-          const approval=buildControlledApproval({record,expectedQuoteId:quoteId,expectedRatePlanId:ratePlanId,
-            expectedTotalCents:totalCents,guest,runId:process.env.GITHUB_RUN_ID,deadline:verified.deadline});
-          const result=await invokeControlledInquiry({approval,token:process.env.CONTROLLED_INQUIRY_TOKEN,
-            transport:fetch,deadline:verified.deadline});
-          console.log("PASS: controlled inquiry reconciled; manual review required; no retry");
-          console.log(JSON.stringify(result));
-          JS
+        run: node scripts/run-controlled-activation-operation.mjs deploy
+  restore_restricted_activation:
+    # Disabled pending separate explicit restore execution approval.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate authorization and recovery offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute separately authorized restore
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: node scripts/run-controlled-activation-operation.mjs restore
+  execute_controlled_inquiry:
+    # Disabled pending separate explicit inquiry execution approval.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate authorization and recovery offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute separately authorized inquiry
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: node scripts/run-controlled-activation-operation.mjs inquiry
