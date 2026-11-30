@@ -193,8 +193,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "49e7065f33e9d16c4c41b8bdb3924c09f02f27df"
-          npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
-          ./node_modules/.bin/wrangler versions upload --dry-run --config cloudflare/wrangler.nonblocking-controlled-test.toml --outdir "$RUNNER_TEMP/isolated-provenance-bundle"
+          bash "$GITHUB_WORKSPACE/scripts/rebuild-isolated-provenance.sh"
       - name: Compare exact uploaded code module (GET only)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -237,9 +236,6 @@ jobs:
           node scripts/validate-nonblocking-version-upload.mjs
           node scripts/validate-nonblocking-controlled-invocation.mjs
 
-      - name: Install pinned Wrangler
-        run: npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
-
       - name: Verify candidate before deployment
         env:
           APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
@@ -259,8 +255,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "49e7065f33e9d16c4c41b8bdb3924c09f02f27df"
-          npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
-          ./node_modules/.bin/wrangler versions upload --dry-run --config cloudflare/wrangler.nonblocking-controlled-test.toml --outdir "$RUNNER_TEMP/isolated-provenance-bundle"
+          bash "$GITHUB_WORKSPACE/scripts/rebuild-isolated-provenance.sh"
       - name: Compare exact uploaded code module (GET only)
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -284,7 +279,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/authorize-isolated-deployment.mjs
-          ./node_modules/.bin/wrangler versions deploy \
+          "$RUNNER_TEMP/isolated-provenance-toolchain/node_modules/.bin/wrangler" versions deploy \
             673b1e7d-f603-4c4f-9564-c9901cc03717@100% \
             --name zyenhomes-guesty-auth-test-isolated2 \
             --config cloudflare/wrangler.nonblocking-controlled-test.toml \

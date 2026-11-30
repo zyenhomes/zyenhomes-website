@@ -156,3 +156,18 @@ for(const mismatch of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_REF:"refs/heads/main"},{
  assert.throws(()=>authorizeDeployment({...deployEnv,...mismatch},approvedSha),/deployment_approval_required/);
 assert.throws(()=>authorizeDeployment(deployEnv,"b".repeat(40)),/deployment_approval_required/);
 console.log("PASS: exact commit and candidate first-attempt deployment gate");
+
+const {readFileSync:readWorkflowFile}=await import("node:fs");
+const workflowText=readWorkflowFile(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
+const rebuildText=readWorkflowFile(new URL("./rebuild-isolated-provenance.sh",import.meta.url),"utf8");
+assert.equal(workflowText.split('bash "$GITHUB_WORKSPACE/scripts/rebuild-isolated-provenance.sh"').length-1,2);
+assert.match(rebuildText,/npm install --prefix "\$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4\.168\.0/);
+assert.ok(rebuildText.includes('> "$toolchain/package.json"'));
+assert.ok(rebuildText.includes('test -x "$wrangler"'));
+assert.ok(rebuildText.includes('versions upload --dry-run'));
+assert.ok(rebuildText.includes('test -z "${CLOUDFLARE_API_TOKEN:-}"'));
+const deployBlock=workflowText.slice(workflowText.indexOf("  deploy_isolated:"),workflowText.indexOf("  restore_disabled:"));
+assert.ok(deployBlock.includes('"$RUNNER_TEMP/isolated-provenance-toolchain/node_modules/.bin/wrangler" versions deploy'));
+assert.ok(!deployBlock.includes('./node_modules/.bin/wrangler'));
+assert.ok(!deployBlock.includes('npm install --ignore-scripts'));
+console.log("PASS: shared isolated Wrangler rebuild and explicit toolchain path");
