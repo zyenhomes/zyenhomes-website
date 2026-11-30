@@ -3,6 +3,7 @@ import {runIsolatedLiveCandidate} from "./guesty-nonblocking-live-orchestration.
 import {createIsolatedRuntime} from "./guesty-nonblocking-runtime-candidate.js";
 import {parseControlledApprovalRequest} from "./guesty-nonblocking-controlled-request.js";
 import {assertControlledEnvironment} from "./guesty-nonblocking-controlled-guard.js";
+import {assertActivationWindow,restrictControlledTransport} from "./guesty-nonblocking-activation-policy.js";
 export const LIVE_EXECUTION_ENABLED=false;
 export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=false}={}){
  const reply=(code,status)=>Response.json({success:false,code},{status,headers:{"Cache-Control":"no-store"}});
@@ -19,10 +20,10 @@ export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=f
  if(diff!==0)return reply("NOT_AUTHORIZED",401);
  if(!LIVE_EXECUTION_ENABLED||!entryEnabled)return reply("LIVE_EXECUTION_DISABLED",403);
  let approval;
- try{assertControlledEnvironment(env);approval=await parseControlledApprovalRequest(request,env);}
+ try{assertControlledEnvironment(env);approval=await parseControlledApprovalRequest(request,env);assertActivationWindow(env,approval);}
  catch{return reply("CONTROLLED_APPROVAL_REJECTED",403);}
  const invocationEnv={...env,GUESTY_ISOLATED_APPROVAL_JSON:JSON.stringify(approval)};
- const runtime=createIsolatedRuntime(invocationEnv,globalThis.fetch.bind(globalThis));
+ const runtime=createIsolatedRuntime(invocationEnv,restrictControlledTransport({env:invocationEnv,approval,transport:globalThis.fetch.bind(globalThis)}));
  if(!runtime)return reply("ISOLATED_RUNTIME_DISABLED",403);
  const result=await runIsolatedLiveCandidate({env:invocationEnv,...runtime});
  return Response.json({success:false,state:result.state,auditRecorded:result.auditRecorded===true,reconciled:result.reconciled===true,reason:result.reason??null,retryAutomatically:false},{status:result.state==="blocked"?403:202,headers:{"Cache-Control":"no-store"}});
