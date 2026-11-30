@@ -5,8 +5,8 @@ import {TARGET,DB,FLAGS,BASELINE_VERSION} from "./nonblocking-upload-preflight.m
 import {SECRET_SOURCE,verifySecretSource} from "./controlled-activation-artifact.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
 import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
-export const PRIOR="bb57f22b-3975-4f65-9de3-8965fdb84719";
-export const OLD_START="2026-11-30T21:00:00.000Z",OLD_CUTOFF="2026-11-30T21:15:00.000Z";
+export const PRIOR="69a0ec03-001f-47ef-b27d-a7cbc33ef20e";
+export const OLD_START="2026-11-30T23:00:00.000Z",OLD_CUTOFF="2026-11-30T23:15:00.000Z";
 export function verifyPriorExecutable(v){
  if(v?.id!==PRIOR||v.main_module!==ENTRY||v.modules?.length!==1||v.modules[0].name!==ENTRY||v.modules[0].content_type!=="application/javascript+module"||typeof v.modules[0].content_base64!=="string")throw Error("prior_module_identity_mismatch");
  const bytes=Buffer.from(v.modules[0].content_base64,"base64");

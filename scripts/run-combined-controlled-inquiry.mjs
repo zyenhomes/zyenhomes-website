@@ -5,6 +5,9 @@ import {CANDIDATE} from "./controlled-activation-deployment.mjs";
 import {BUILD_SHA,START,CUTOFF} from "./controlled-activation-version-only.mjs";
 import {runOperation} from "./run-controlled-activation-operation.mjs";
 export function authorizeCombined(env,head,now=Date.now()){
+ if(!Number.isFinite(now)||now<Date.parse(START))throw Error("activation_not_started");
+ if(now+420000>=Date.parse(CUTOFF))throw Error("activation_insufficient_time");
+ if(!/^[A-Za-z0-9_-]{48,256}$/.test(env.CONTROLLED_INQUIRY_TOKEN??""))throw Error("controlled_inquiry_token_missing_or_invalid_format");
  if(!/^[a-f0-9-]{36}$/i.test(CANDIDATE)||!/^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!=="RUN_ONE_INQUIRY_AND_RESTORE "+head+" "+CANDIDATE+" "+BUILD_SHA||!Number.isFinite(now)||now<Date.parse(START)||now+420000>=Date.parse(CUTOFF)||!/^[A-Za-z0-9_-]{48,256}$/.test(env.CONTROLLED_INQUIRY_TOKEN??""))throw Error("combined_approval_or_window_invalid");
 }
 export async function sequence(run){

@@ -1014,8 +1014,8 @@ jobs:
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: node scripts/run-controlled-activation-operation.mjs deploy
   restore_restricted_activation:
-    # Explicitly approved emergency restoration of the disabled isolated Worker only.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RESTORE_EXACT_DISABLED_WORKER {0} 69a0ec03-001f-47ef-b27d-a7cbc33ef20e 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
+    # Await verified new candidate.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1073,8 +1073,8 @@ jobs:
         run: node scripts/run-controlled-activation-operation.mjs inquiry
 
   upload_next_window:
-    # Version created and verified in run 46516491118; no further uploads.
-    if: ${{ false }}
+    # One expressly approved version for the 19:00 Toronto window.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('UPLOAD_ONE_NEXT_WINDOW {0} 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1100,10 +1100,12 @@ jobs:
           CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
-        run: node scripts/upload-next-controlled-window.mjs
+        run: |
+          node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: GitHub inquiry token format (value not logged)")'
+          node scripts/upload-next-controlled-window.mjs
   combined_controlled_inquiry:
-    # Explicitly approved combined execution for the exact verified candidate only.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RUN_ONE_INQUIRY_AND_RESTORE {0} 69a0ec03-001f-47ef-b27d-a7cbc33ef20e 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
+    # Await verified new candidate.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: guesty-webhook-activation
