@@ -13,11 +13,11 @@ const RESTORE_SHA="41709ac99d346c2b02c04c2ade3a06858cd43a35a11fea40815e867ced417
 const rootUrl="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev";
 export function authorizeOperation(env,head,operation,now=Date.now()){
  const commands={deploy:"DEPLOY_ONE_RESTRICTED_ACTIVATION",inquiry:"EXECUTE_ONE_CONTROLLED_INQUIRY",restore:"RESTORE_EXACT_DISABLED_WORKER"};
- if(!Object.hasOwn(commands,operation)||!Number.isFinite(now)||!/^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!==commands[operation]+" "+head+" "+CANDIDATE+" "+BUILD_SHA)throw Error("explicit_operation_approval_required");
+ if(!/^[a-f0-9-]{36}$/i.test(CANDIDATE)||!Object.hasOwn(commands,operation)||!Number.isFinite(now)||!/^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!==commands[operation]+" "+head+" "+CANDIDATE+" "+BUILD_SHA)throw Error("explicit_operation_approval_required");
  if(operation!=="restore"&&(now<Date.parse(START)||now+240000>=Date.parse(CUTOFF)))throw Error("activation_window_unavailable");
 }
 export async function changeTrafficOnce({url,token,target,transport}){
- if(![CANDIDATE,RESTORE].includes(target)||!/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[a-f0-9]{32}\/workers\/scripts\/zyenhomes-guesty-auth-test-isolated2\/deployments$/i.test(url)||!token||typeof transport!=="function")throw Error("unsafe_deployment_request");
+ if(!/^[a-f0-9-]{36}$/i.test(target??"")||![CANDIDATE,RESTORE].includes(target)||!/^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[a-f0-9]{32}\/workers\/scripts\/zyenhomes-guesty-auth-test-isolated2\/deployments$/i.test(url)||!token||typeof transport!=="function")throw Error("unsafe_deployment_request");
  try{
  const r=await transport(url,{method:"POST",redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({strategy:"percentage",versions:[{version_id:target,percentage:100}]})});
  if(!r.ok)throw Error("deployment_http_"+r.status);

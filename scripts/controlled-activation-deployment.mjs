@@ -7,11 +7,13 @@ import {TARGET,DB,FLAGS,BASELINE_VERSION} from "./nonblocking-upload-preflight.m
 import {readMetadata} from "./controlled-activation-metadata.mjs";
 import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
 import {openControlledBookingStore} from "./controlled-booking-record.mjs";
-export const CANDIDATE="bb57f22b-3975-4f65-9de3-8965fdb84719";
+export const PRIOR_CANDIDATE="bb57f22b-3975-4f65-9de3-8965fdb84719";
+// No new candidate exists. Fail closed until a separately approved upload is verified.
+export const CANDIDATE="UNVERIFIED_NEW_WINDOW";
 export const RESTORE=DISABLED_ACTIVE;
 const RECOVERY_SHA="41709ac99d346c2b02c04c2ade3a06858cd43a35a11fea40815e867ced41789c";
 export function deploymentPlan({now=Date.now(),active,attemptCount}={}){
- if(!Number.isFinite(now)||now<Date.parse(START)||now+240000>=Date.parse(CUTOFF)||active!==RESTORE||attemptCount!==0)throw Error("deployment_window_or_state_invalid");
+ if(!/^[a-f0-9-]{36}$/i.test(CANDIDATE)||!Number.isFinite(now)||now<Date.parse(START)||now+240000>=Date.parse(CUTOFF)||active!==RESTORE||attemptCount!==0)throw Error("deployment_window_or_state_invalid");
  return Object.freeze({worker:TARGET,candidate:CANDIDATE,restore:RESTORE,percentage:100,sha256:BUILD_SHA,start:START,cutoff:CUTOFF,authorized:false});
 }
 export function restorePlan({active}={}){

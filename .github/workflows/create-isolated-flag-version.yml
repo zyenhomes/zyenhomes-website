@@ -920,7 +920,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$APPROVAL" = "UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION $GITHUB_SHA 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f"
-          ACTIVATION_START="2026-11-30T21:00:00.000Z" ACTIVATION_CUTOFF="2026-11-30T21:15:00.000Z" node scripts/stage-controlled-activation-bundle.mjs
+          ACTIVATION_START="2026-11-30T23:00:00.000Z" ACTIVATION_CUTOFF="2026-11-30T23:15:00.000Z" node scripts/stage-controlled-activation-bundle.mjs
       - name: Build exact bundle without credentials or upload
         env:
           WRANGLER_SEND_METRICS: 'false'
@@ -1014,8 +1014,8 @@ jobs:
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: node scripts/run-controlled-activation-operation.mjs deploy
   restore_restricted_activation:
-    # Explicit restoration approval; no inquiry or upload.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RESTORE_EXACT_DISABLED_WORKER {0} bb57f22b-3975-4f65-9de3-8965fdb84719 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
+    # Prior restoration completed; new release is not authorized.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
