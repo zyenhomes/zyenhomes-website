@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA"
+        description: "UPLOAD_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA"
         required: true
         type: string
 permissions: {}
@@ -85,15 +85,15 @@ jobs:
           print("PASS: root status, GET rejection, empty POST rejection, unchanged active traffic")
           PY
   upload:
-    # Controlled-test configuration validated offline; keep disabled until remote baseline and explicit approval are reconciled.
-    if: ${{ false }}
+    # Manual first attempt only; exact commit approval is also checked inside the job.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('UPLOAD_ONE_DISABLED_ISOLATED_VERSION {0}', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
     permissions:
       contents: read
     concurrency:
-      group: zyenhomes-nonblocking-isolated-upload
+      group: zyenhomes-nonblocking-isolated-deployment
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -105,7 +105,11 @@ jobs:
           APPROVAL: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
-          test "$APPROVAL" = "UPLOAD_ONE_DISABLED_ISOLATED_VERSION $(git rev-parse HEAD)"
+          test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
+          test "$GITHUB_REF" = "refs/heads/fast-track/nonblocking-inquiry"
+          test "$GITHUB_RUN_ATTEMPT" = "1"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVAL" = "UPLOAD_ONE_DISABLED_ISOLATED_VERSION $GITHUB_SHA"
 
       - uses: actions/setup-node@v4
         with:
@@ -117,11 +121,17 @@ jobs:
           node scripts/validate-nonblocking-version-upload.mjs
 
       - name: Install pinned Wrangler
-        run: npm install --no-save --no-package-lock wrangler@4.168.0
+        run: npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
+
+      - name: Recheck remote disabled baseline (GET only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/inspect-nonblocking-isolated-target.mjs
 
       - name: Upload exactly one disabled isolated version
         env:
-          TEST_CONFIRMATION: UPLOAD_ONE_DISABLED_ISOLATED_VERSION
+          TEST_CONFIRMATION: ${{ inputs.confirmation }}
           APPROVED_COMMIT: ${{ github.sha }}
           APPROVED_ACTIVE_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff
           APPROVED_LATEST_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff

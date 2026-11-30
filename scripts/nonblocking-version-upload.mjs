@@ -1,7 +1,17 @@
 // Manual execution only. Never deploy or retry an uncertain upload.
 import {TARGET,DB,CONFIG,BASELINE_VERSION,planUpload,verifyCandidate,verifyUploadConfig} from "./nonblocking-upload-preflight.mjs";
+import {pathToFileURL} from "node:url";
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
+export function assertUploadAuthorization(env,sha){
+ if(!/^[a-f0-9]{40}$/.test(sha??"")||env.APPROVED_COMMIT!==sha||
+    env.GITHUB_SHA!==sha||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
+    env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||
+    env.GITHUB_RUN_ATTEMPT!=="1"||
+    env.TEST_CONFIRMATION!=="UPLOAD_ONE_DISABLED_ISOLATED_VERSION "+sha)
+  throw Error("approval_required");
+ return true;
+}
 export async function uploadOne({read,upload,approvedVersion,approvedLatestVersion=approvedVersion}){
  const snapshot=async()=>{
  const [d,v]=await Promise.all([read("/deployments"),read("/versions")]);
@@ -29,18 +39,18 @@ export async function uploadOne({read,upload,approvedVersion,approvedLatestVersi
  if(added.length!==1)throw Error("unexpected_version_count");
  const candidate=await read("/versions/"+encodeURIComponent(added[0]));
  if(before.ids.some(id=>!after.ids.includes(id)))throw Error("baseline_version_missing");
+ if(after.active!==before.active||after.latest!==added[0])throw Error("unexpected_version_state");
  verifyCandidate(bindings,candidate.resources?.bindings);
  verifyCandidate(latestBindings,candidate.resources?.bindings);
  return {versionId:added[0],deployed:false};
 }
 // No invocation at module import. Explicit CLI approval and pinned commit required.
-if(process.argv[1]&&import.meta.url===new URL("file://"+process.argv[1]).href){
- if(process.env.TEST_CONFIRMATION!=="UPLOAD_ONE_DISABLED_ISOLATED_VERSION")throw Error("approval_required");
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN,approvedVersion=process.env.APPROVED_ACTIVE_VERSION,approvedLatestVersion=process.env.APPROVED_LATEST_VERSION;
   const approvedBaseline=BASELINE_VERSION;
  if(!/^[a-f0-9]{32}$/i.test(account??"")||!token||approvedVersion!==approvedBaseline||approvedLatestVersion!==approvedBaseline)throw Error("missing_configuration");
  const sha=spawnSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).stdout?.trim();
- if(!/^[a-f0-9]{40}$/.test(sha??"")||sha!==process.env.APPROVED_COMMIT)throw Error("commit_not_approved");
+ assertUploadAuthorization(process.env,sha);
  verifyUploadConfig(readFileSync(CONFIG,"utf8"));
  const root="https://api.cloudflare.com/client/v4/accounts/"+account;
  async function get(path){const r=await fetch(root+path,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,Accept:"application/json"}});if(!r.ok)throw Error("inspection_failed");const j=await r.json();if(!j.success||!j.result)throw Error("inspection_failed");return j.result;}

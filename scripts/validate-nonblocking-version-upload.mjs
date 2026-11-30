@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {uploadOne} from "./nonblocking-version-upload.mjs";
+import {uploadOne,assertUploadAuthorization} from "./nonblocking-version-upload.mjs";
 import {DB,FLAGS,CONFIG,ACCOUNT_ID,BASELINE_VERSION,PREVIOUS_VERSION,TARGET} from "./nonblocking-upload-preflight.mjs";
 function fixture(){
  const before=["GUESTY_OPEN_API_CLIENT_ID","GUESTY_OPEN_API_CLIENT_SECRET","GUESTY_BOOKING_ENGINE_CLIENT_ID","GUESTY_BOOKING_ENGINE_CLIENT_SECRET","GUESTY_QUOTE_DIAGNOSTIC_ACCESS_TOKEN"].map(name=>({name,type:"secret_text"}));
@@ -87,3 +87,15 @@ async function inspectFixture({active=BASELINE_VERSION,latest=BASELINE_VERSION,p
 assert.equal((await inspectFixture()).ok,true);
 for(const opts of [{active:PREVIOUS_VERSION},{latest:PREVIOUS_VERSION},{percentage:50},{unsafe:true}])assert.equal((await inspectFixture(opts)).ok,false);
 console.log("PASS: read-only baseline, traffic and recovery safety checks");
+
+const approvedSha="a".repeat(40);
+const approvalEnv={APPROVED_COMMIT:approvedSha,GITHUB_SHA:approvedSha,GITHUB_EVENT_NAME:"workflow_dispatch",
+ GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",
+ TEST_CONFIRMATION:"UPLOAD_ONE_DISABLED_ISOLATED_VERSION "+approvedSha};
+assert.equal(assertUploadAuthorization(approvalEnv,approvedSha),true);
+for(const mismatch of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_REF:"refs/heads/main"},{GITHUB_EVENT_NAME:"pull_request"},
+ {APPROVED_COMMIT:"b".repeat(40)},{GITHUB_SHA:"b".repeat(40)},{TEST_CONFIRMATION:"UPLOAD_ONE_DISABLED_ISOLATED_VERSION"},
+ {TEST_CONFIRMATION:approvalEnv.TEST_CONFIRMATION+" extra"}])
+ assert.throws(()=>assertUploadAuthorization({...approvalEnv,...mismatch},approvedSha),/approval_required/);
+assert.throws(()=>assertUploadAuthorization(approvalEnv,"b".repeat(40)),/approval_required/);
+console.log("PASS: exact commit-specific manual first-attempt authorization");
