@@ -79,3 +79,20 @@ console.log("PASS: isolated booking record preflight and exact verified quote pr
 console.log("PASS: pending inquiry-only record with no marketing consent and exact rate plan audit");
 console.log("PASS: expired, uncertain, mismatched and duplicate quote records rejected");
 console.log("PASS: lost insert response cannot cause a second record");
+
+const {authorizeRecord,assertApprovedAudit,APPROVED_QUOTE}=await import("./authorize-controlled-booking.mjs");
+const head="a".repeat(40);
+const env={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"PREPARE_ONE_CONTROLLED_BOOKING "+head+" "+APPROVED_QUOTE.quoteId};
+assert.equal(authorizeRecord(env,head),APPROVED_QUOTE);
+for(const patch of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_REF:"refs/heads/main"},{GITHUB_EVENT_NAME:"pull_request"},{APPROVAL:env.APPROVAL+" extra"},{APPROVAL:env.APPROVAL.replace(APPROVED_QUOTE.quoteId,quoteId)}])assert.throws(()=>authorizeRecord({...env,...patch},head),/record_approval_required/);
+assert.throws(()=>authorizeRecord(env,"b".repeat(40)),/record_approval_required/);
+const audit={quote_id:APPROVED_QUOTE.quoteId,rate_plan_id:APPROVED_QUOTE.ratePlanId,currency:"CAD",total_cents:166140,quote_expires_at:APPROVED_QUOTE.expiresAt,commit_sha:APPROVED_QUOTE.sourceCommit,run_id:APPROVED_QUOTE.sourceRun,state:"verified"};
+const beforeExpiry=Date.parse(APPROVED_QUOTE.expiresAt)-1000;
+assert.equal(assertApprovedAudit(audit,APPROVED_QUOTE,beforeExpiry),true);
+for(const patch of [{total_cents:166141},{rate_plan_id:"wrong"},{quote_id:quoteId},{currency:"USD"},{run_id:"100"},{commit_sha:head},{state:"uncertain"},{quote_expires_at:new Date(beforeExpiry+500).toISOString()}])assert.throws(()=>assertApprovedAudit({...audit,...patch},APPROVED_QUOTE,beforeExpiry),/approved_quote_audit_mismatch/);
+assert.throws(()=>assertApprovedAudit(audit,APPROVED_QUOTE,Date.parse(APPROVED_QUOTE.expiresAt)),/approved_quote_audit_mismatch/);
+f=fixture();f.seed();store=await openControlledBookingStore(f.options);
+await assert.rejects(()=>store.inspectApprovedQuote({expected:APPROVED_QUOTE}));
+await assert.rejects(()=>store.prepareRecord({...input,expected:APPROVED_QUOTE}));
+assert.equal(f.writes(),0);f.db.close();
+console.log("PASS: exact existing quote authorization, provenance, pricing and expiration; mismatches cannot insert");

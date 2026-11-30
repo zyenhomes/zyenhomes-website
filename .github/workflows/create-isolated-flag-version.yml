@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "CREATE_ONE_CONTROLLED_GUESTY_QUOTE followed by the approved commit SHA, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
+        description: "VERIFY_EXISTING_CONTROLLED_QUOTE, PREPARE_ONE_CONTROLLED_BOOKING followed by approved commit SHA and quote ID, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
         required: true
         type: string
 permissions: {}
@@ -582,8 +582,8 @@ jobs:
           console.log("Guesty account ID: "+listing.accountId);
           JS
   create_controlled_quote:
-    # Separate explicit authorization required; no invocation during preparation.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}
+    # Existing quote verified. No further quote creation authorized.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -701,8 +701,36 @@ jobs:
           console.log("Controlled quote attempts: "+result.quoteAttempts);
           console.log("Controlled booking records: "+result.bookingRecords);
           JS
+  inspect_existing_controlled_quote:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_EXISTING_CONTROLLED_QUOTE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify existing quote audit and empty isolated booking slot (read only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_QUOTE} from "./scripts/authorize-controlled-booking.mjs";
+          const store=await openControlledBookingStore({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch});
+          const quote=await store.inspectApprovedQuote({expected:APPROVED_QUOTE});
+          console.log("PASS: exact verified unexpired quote audit and zero controlled booking records");
+          console.log(JSON.stringify(quote));
+          JS
   prepare_controlled_booking:
-    if: ${{ false }}
+    # Manual exact commit and existing quote authorization; no automatic retry.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PREPARE_ONE_CONTROLLED_BOOKING {0} 6b0cf85660b7ec6d39f5178c', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -718,8 +746,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify explicit booking record approval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        run: node scripts/authorize-controlled-booking.mjs
       - name: Offline booking record tests
         run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
       - name: Verify exact record approval and prepare isolated record
         env:
           APPROVAL: ${{ inputs.confirmation }}
@@ -728,17 +767,15 @@ jobs:
           CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
         run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-booking.mjs
           node --input-type=module <<'JS'
           import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
-          const approval=process.env.APPROVAL?.split(" ");
-          if(process.env.GITHUB_RUN_ATTEMPT!=="1"||approval?.length!==3||
-             approval[0]!=="PREPARE_ONE_CONTROLLED_BOOKING"||approval[1]!==process.env.GITHUB_SHA||
-             !/^[a-f0-9]{24}$/i.test(approval[2]))
-            throw Error("record_approval_required");
+          import {APPROVED_QUOTE} from "./scripts/authorize-controlled-booking.mjs";
           const store=await openControlledBookingStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
           });
-          const record=await store.prepareRecord({approvedQuoteId:approval[2],
+          const record=await store.prepareRecord({approvedQuoteId:APPROVED_QUOTE.quoteId,expected:APPROVED_QUOTE,
             guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
           console.log("PASS: isolated pending booking record verified");
           console.log(JSON.stringify(record));

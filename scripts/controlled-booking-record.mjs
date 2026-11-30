@@ -2,6 +2,7 @@
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 import {QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {assertApprovedAudit} from "./authorize-controlled-booking.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
 export const CONTROLLED_REQUEST_ID="controlled-149-20270118-20270120-v1";
@@ -17,7 +18,7 @@ export const REQUIRED_QUOTE_COLUMNS=Object.freeze([
   "rate_plan_id","currency","total_cents"
 ]);
 export const READ_QUOTE_SQL=`
-SELECT test_key,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents
+SELECT test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents
 FROM controlled_quote_attempts WHERE test_key=?
 `.trim();
 export const READ_RECORD_SQL=`
@@ -122,7 +123,16 @@ export async function openControlledBookingStore({account,token,transport}={}){
       return Object.freeze({quoteId:a.quote_id,ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,
         currency:"CAD",totalCents:a.total_cents});
     },
-    async prepareRecord({approvedQuoteId,guest,now=Date.now()}={}){
+    async inspectApprovedQuote({expected,now=Date.now()}={}){
+      const status=await preflight();
+      if(status.quoteAttempts!==1||status.bookingRecords!==0)throw Error("record_preflight_not_ready");
+      const qr=await query(READ_QUOTE_SQL,[QUOTE_TEST_KEY]);
+      if(qr.results.length!==1)throw Error("verified_unexpired_quote_required");
+      const a=validateAudit(qr.results[0],now);
+      assertApprovedAudit(a,expected,now);
+      return Object.freeze({quoteId:a.quote_id,ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:a.currency,totalCents:a.total_cents});
+    },
+    async prepareRecord({approvedQuoteId,guest,expected,now=Date.now()}={}){
       if(typeof approvedQuoteId!=="string"||!/^[a-f0-9]{24}$/i.test(approvedQuoteId))
         throw Error("explicit_quote_id_required");
       if(!Number.isFinite(now))throw Error("invalid_clock");
@@ -134,6 +144,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
       if(qr.results.length!==1)throw Error("verified_unexpired_quote_required");
       const a=validateAudit(qr.results[0],now);
       if(a.quote_id!==approvedQuoteId)throw Error("approved_quote_mismatch");
+      if(expected!==undefined)assertApprovedAudit(a,expected,now);
       const args=[CONTROLLED_REQUEST_ID,PROPERTY_ID,g.name,g.email,g.phone,
         TEST_BOOKING.checkIn,TEST_BOOKING.checkOut,String(TEST_BOOKING.guests),
         "Controlled integration test - do not confirm or collect payment.",
