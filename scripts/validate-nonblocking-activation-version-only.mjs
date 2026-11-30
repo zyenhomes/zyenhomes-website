@@ -8,7 +8,7 @@ assert.throws(()=>planVersionOnly({account:"a".repeat(32),bundle:Buffer.from("ta
 assert.throws(()=>planVersionOnly({account:"a".repeat(32),bundle:Buffer.from("tampered"),now:Date.parse(START)}));
 assert.throws(()=>verifyUploadedVersion({candidate:"invalid"}));
 const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
-assert.match(workflow,/upload_restricted_activation_version:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
+assert.ok(workflow.includes("UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION {0} "+BUILD_SHA));
 assert.match(workflow,/execute_controlled_inquiry:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
 const {authorizeUpload}=await import("./upload-controlled-activation-version.mjs");
 const head="a".repeat(40),env={GITHUB_SHA:head,GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION "+head+" "+BUILD_SHA};
