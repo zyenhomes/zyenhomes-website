@@ -1,4 +1,4 @@
-// Disabled workflow until explicit combined execution approval and verified candidate pinning.
+// Exact verified candidate and explicitly approved combined execution; no automatic inquiry retry.
 import {execFileSync} from "node:child_process";
 import {pathToFileURL} from "node:url";
 import {CANDIDATE} from "./controlled-activation-deployment.mjs";
@@ -8,8 +8,13 @@ export function authorizeCombined(env,head,now=Date.now()){
  if(!/^[a-f0-9-]{36}$/i.test(CANDIDATE)||!/^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!=="RUN_ONE_INQUIRY_AND_RESTORE "+head+" "+CANDIDATE+" "+BUILD_SHA||!Number.isFinite(now)||now<Date.parse(START)||now+420000>=Date.parse(CUTOFF)||!/^[A-Za-z0-9_-]{48,256}$/.test(env.CONTROLLED_INQUIRY_TOKEN??""))throw Error("combined_approval_or_window_invalid");
 }
 export async function sequence(run){
- try{await run("deploy");return await run("inquiry");}
- finally{await run("restore");}
+ let failure,result;
+ try{await run("deploy");result=await run("inquiry");}
+ catch(e){failure=e;}
+ try{await run("restore");}
+ catch(e){throw new Error("RESTORATION_NOT_VERIFIED_USE_EMERGENCY_RESTORE; "+(failure?"combined operation also failed":"combined operation completed"),{cause:e});}
+ if(failure)throw failure;
+ return result;
 }
 export async function runCombined(input){
  authorizeCombined(input.env,input.head,input.now?.()??Date.now());

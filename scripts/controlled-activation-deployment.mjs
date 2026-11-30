@@ -8,8 +8,8 @@ import {readMetadata} from "./controlled-activation-metadata.mjs";
 import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
 import {openControlledBookingStore} from "./controlled-booking-record.mjs";
 export const PRIOR_CANDIDATE="bb57f22b-3975-4f65-9de3-8965fdb84719";
-// No new candidate exists. Fail closed until a separately approved upload is verified.
-export const CANDIDATE="UNVERIFIED_NEW_WINDOW";
+// Verified exact remote executable and bindings in upload run 46516491118.
+export const CANDIDATE="69a0ec03-001f-47ef-b27d-a7cbc33ef20e";
 export const RESTORE=DISABLED_ACTIVE;
 const RECOVERY_SHA="41709ac99d346c2b02c04c2ade3a06858cd43a35a11fea40815e867ced41789c";
 export function deploymentPlan({now=Date.now(),active,attemptCount}={}){
