@@ -32,6 +32,7 @@ export function validateControlledQuote(raw,now=Date.now()){
     throw Error("invalid_invoice");
 
   let totalCents=0;
+  const invoiceBreakdown=[];
 
   for(const item of money.invoiceItems){
     if(!Number.isFinite(item.amount)||
@@ -45,6 +46,9 @@ export function validateControlledQuote(raw,now=Date.now()){
       throw Error("invalid_invoice_amount");
 
     totalCents+=cents;
+    if(!Number.isSafeInteger(totalCents))throw Error("invalid_quote_total");
+    const code=typeof item.normalType==="string"?item.normalType:typeof item.type==="string"?item.type:null;
+    invoiceBreakdown.push(Object.freeze({code:code&&/^[A-Za-z0-9_ -]{1,80}$/.test(code)?code:null,amountCents:cents}));
   }
 
   if(!Number.isSafeInteger(totalCents)||totalCents<=0)
@@ -55,7 +59,8 @@ export function validateControlledQuote(raw,now=Date.now()){
     expiresAt:quote.expiresAt,
     ratePlanId,
     currency:"CAD",
-    totalCents
+    totalCents,
+    invoiceBreakdown:Object.freeze(invoiceBreakdown)
   });
 }
 export async function createControlledQuote({

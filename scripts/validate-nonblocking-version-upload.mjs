@@ -106,13 +106,13 @@ f.input.read=async p=>p==="/versions"&&f.calls()===0?[...(await boundedRead(p)),
 assert.deepEqual(await uploadOne(f.input),{versionId:"b",deployed:false});
 console.log("PASS: bounded historical version list does not imply deletion");
 const {verifyExisting,EXISTING_CANDIDATE}=await import("./verify-nonblocking-uploaded-version.mjs");
-async function verifyFixture({candidate=EXISTING_CANDIDATE,latest=EXISTING_CANDIDATE,active=BASELINE_VERSION,unsafe=false,missingRecovery=false,missingAccount=false,lostSecret=false}={}){
+async function verifyFixture({candidate=EXISTING_CANDIDATE,latest=EXISTING_CANDIDATE,active=BASELINE_VERSION,expectDeployed=false,unsafe=false,missingRecovery=false,missingAccount=false,lostSecret=false}={}){
  const uploaded=fixture().after;
  const baseline=uploaded.filter(b=>b.name!=="GUESTY_EXPECTED_ACCOUNT_ID").map(b=>({...b}));
  if(unsafe)uploaded.find(b=>b.name==="BOOKING_REQUESTS_ENABLED").text="true";
  if(missingAccount)uploaded.splice(uploaded.findIndex(b=>b.name==="GUESTY_EXPECTED_ACCOUNT_ID"),1);
  if(lostSecret)uploaded.shift();
- return verifyExisting({account:"a".repeat(32),token:"mock",candidate,report:()=>{},transport:async(url,options)=>{
+ return verifyExisting({account:"a".repeat(32),token:"mock",candidate,expectDeployed,report:()=>{},transport:async(url,options)=>{
   assert.equal(options.method,"GET");
   let result;
   if(url.endsWith("/d1/database/"+DB))result={uuid:DB,name:"zyenhomes-booking-test"};
@@ -171,3 +171,8 @@ assert.ok(deployBlock.includes('"$RUNNER_TEMP/isolated-provenance-toolchain/node
 assert.ok(!deployBlock.includes('./node_modules/.bin/wrangler'));
 assert.ok(!deployBlock.includes('npm install --ignore-scripts'));
 console.log("PASS: shared isolated Wrangler rebuild and explicit toolchain path");
+
+assert.deepEqual(await verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true}),{candidate:EXISTING_CANDIDATE,active:EXISTING_CANDIDATE,deployed:true});
+await assert.rejects(()=>verifyFixture({expectDeployed:true}),/active_traffic_mismatch/);
+await assert.rejects(()=>verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true,unsafe:true}));
+console.log("PASS: quote prerequisite verifies deployed disabled candidate and recovery");

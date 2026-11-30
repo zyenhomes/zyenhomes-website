@@ -161,3 +161,16 @@ assert.equal(calls,1);
 console.log("PASS: controlled Guesty quote identity and pricing tests");
 console.log("PASS: exact HTTP request and booking restrictions");
 console.log("PASS: HTTP failure and timeout no-retry tests");
+
+const {authorizeQuote}=await import("./authorize-controlled-quote.mjs");
+const head="a".repeat(40);
+const env={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"CREATE_ONE_CONTROLLED_GUESTY_QUOTE "+head};
+assert.equal(authorizeQuote(env,head),true);
+for(const patch of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_EVENT_NAME:"pull_request"},{GITHUB_REF:"refs/heads/main"},{GITHUB_SHA:"b".repeat(40)},{APPROVAL:""},{APPROVAL:env.APPROVAL+" extra"}])assert.throws(()=>authorizeQuote({...env,...patch},head),/quote_approval_required/);
+assert.throws(()=>authorizeQuote(env,"b".repeat(40)),/quote_approval_required/);
+const priced=fixture();
+money(priced).invoiceItems[0].normalType="AF";
+money(priced).invoiceItems[1].normalType="CF";
+money(priced).invoiceItems[2].normalType="TAX";
+assert.deepEqual(validateControlledQuote(priced,now).invoiceBreakdown,[{code:"AF",amountCents:110000},{code:"CF",amountCents:25000},{code:"TAX",amountCents:22950}]);
+console.log("PASS: exact manual quote approval and sanitized invoice breakdown");

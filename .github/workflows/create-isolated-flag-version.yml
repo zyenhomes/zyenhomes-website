@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
+        description: "CREATE_ONE_CONTROLLED_GUESTY_QUOTE followed by the approved commit SHA, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
         required: true
         type: string
 permissions: {}
@@ -582,7 +582,8 @@ jobs:
           console.log("Guesty account ID: "+listing.accountId);
           JS
   create_controlled_quote:
-    if: ${{ false }}
+    # Separate explicit authorization required; no invocation during preparation.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -604,8 +605,7 @@ jobs:
           APPROVAL: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
-          test "$APPROVAL" = "CREATE_ONE_CONTROLLED_GUESTY_QUOTE $(git rev-parse HEAD)"
-          test "$GITHUB_RUN_ATTEMPT" = "1"
+          node scripts/authorize-controlled-quote.mjs
 
 
       - name: Validate controlled quote safety offline
@@ -614,14 +614,25 @@ jobs:
           node scripts/validate-controlled-guesty-quote-claim-offline.mjs
           node scripts/validate-controlled-booking-record-offline.mjs
 
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+
       - name: Create one controlled Guesty quote
         env:
+          APPROVAL: ${{ inputs.confirmation }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
           GUESTY_OPEN_API_AUTH_ENABLED: "true"
           GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
           GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
         run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-quote.mjs
           node --experimental-default-type=module <<'JS'
           import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
           import {createIsolatedQuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
@@ -659,6 +670,7 @@ jobs:
           console.log("Currency: "+quote.currency);
           console.log("Total cents: "+quote.totalCents);
           console.log("Total CAD: "+(quote.totalCents/100).toFixed(2));
+          console.log("Invoice breakdown (CAD cents; labels require manual review): "+JSON.stringify(quote.invoiceBreakdown));
           JS
   inspect_controlled_booking:
     if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_CONTROLLED_BOOKING_PREREQUISITES' }}
