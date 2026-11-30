@@ -985,8 +985,8 @@ jobs:
           console.log(JSON.stringify(await inspectDeployment({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE},transport:fetch})));
           JS
   deploy_restricted_activation:
-    # Explicit deployment approval only; inquiry remains disabled.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('DEPLOY_ONE_RESTRICTED_ACTIVATION {0} bb57f22b-3975-4f65-9de3-8965fdb84719 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
+    # Deployment completed; no further deployment authorized.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1014,8 +1014,8 @@ jobs:
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: node scripts/run-controlled-activation-operation.mjs deploy
   restore_restricted_activation:
-    # Disabled pending separate explicit restore execution approval.
-    if: ${{ false }}
+    # Explicit restoration approval; no inquiry or upload.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RESTORE_EXACT_DISABLED_WORKER {0} bb57f22b-3975-4f65-9de3-8965fdb84719 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
