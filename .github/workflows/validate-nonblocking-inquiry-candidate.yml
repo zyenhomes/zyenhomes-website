@@ -49,3 +49,4 @@ jobs:
           node scripts/validate-nonblocking-controlled-guard.mjs
           node scripts/validate-nonblocking-controlled-invocation.mjs
           node scripts/validate-nonblocking-activation-policy.mjs
+          node scripts/validate-nonblocking-activation-release-plan.mjs
