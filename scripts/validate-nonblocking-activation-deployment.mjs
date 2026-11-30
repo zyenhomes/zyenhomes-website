@@ -27,3 +27,14 @@ await assert.rejects(()=>changeTrafficOnce(input));assert.equal(calls,0);
 assert.throws(()=>verifyPriorExecutable({id:PRIOR,main_module:"wrong"}));
 assert.throws(()=>prepareNextVersion({now,active:RESTORE,attemptCount:0}));
 console.log("PASS: new fixed window, old candidate cannot deploy, unverified candidate fails closed, all mutation gates disabled");
+
+const {authorizeNextUpload}=await import("./upload-next-controlled-window.mjs");
+const {authorizeCombined,sequence}=await import("./run-combined-controlled-inquiry.mjs");
+const uploadEnv={...env,APPROVAL:"UPLOAD_ONE_NEXT_WINDOW "+head+" "+BUILD_SHA};
+assert.doesNotThrow(()=>authorizeNextUpload(uploadEnv,head,now-60000));
+assert.throws(()=>authorizeNextUpload(uploadEnv,head,now));
+assert.throws(()=>authorizeNextUpload({...uploadEnv,GITHUB_RUN_ATTEMPT:"2"},head,now-60000));
+assert.throws(()=>authorizeCombined(env,head,now));
+assert.match(workflow,/combined_controlled_inquiry:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
+for(const failure of [null,"deploy","inquiry"]){const order=[];const run=async op=>{order.push(op);if(op===failure)throw Error("mock_failure");};if(failure)await assert.rejects(()=>sequence(run));else await sequence(run);assert.deepEqual(order,failure==="deploy"?["deploy","restore"]:["deploy","inquiry","restore"]);}
+console.log("PASS: version-only authorization and combined finally restoration on success or failure");
