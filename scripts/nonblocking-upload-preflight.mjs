@@ -2,6 +2,9 @@
 export const TARGET="zyenhomes-guesty-auth-test-isolated2";
 export const DB="ca5a1af6-6ad5-4c6c-a4aa-ee75ecd0158e";
 export const FLAGS=Object.freeze({GUESTY_ISOLATED_INQUIRY_TEST_ENABLED:"false",GUESTY_TEST_MODE:"disabled",GUESTY_QUOTE_CREATE_TEST_ENABLED:"false",GUESTY_QUOTE_READONLY_DIAGNOSTIC_ENABLED:"false",GUESTY_OPEN_API_AUTH_DIAGNOSTIC_ENABLED:"false",BOOKING_REQUESTS_ENABLED:"false",GUESTY_WEBHOOKS_ENABLED:"false"});
+// Dashboard-observed baseline; remote verification still required before any upload.
+export const BASELINE_VERSION="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
+export const PREVIOUS_VERSION="27eadf90-91a5-4da7-a917-1bc934a2d979";
 export const CONFIG="cloudflare/wrangler.nonblocking-controlled-test.toml";
 export const ACCOUNT_ID="6912ab06cb495d4f11a10127";
 const accountBinding="GUESTY_EXPECTED_ACCOUNT_ID";

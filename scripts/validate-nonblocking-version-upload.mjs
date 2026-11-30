@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {uploadOne} from "./nonblocking-version-upload.mjs";
-import {DB,FLAGS,CONFIG,ACCOUNT_ID} from "./nonblocking-upload-preflight.mjs";
+import {DB,FLAGS,CONFIG,ACCOUNT_ID,BASELINE_VERSION,PREVIOUS_VERSION,TARGET} from "./nonblocking-upload-preflight.mjs";
 function fixture(){
  const before=["GUESTY_OPEN_API_CLIENT_ID","GUESTY_OPEN_API_CLIENT_SECRET","GUESTY_BOOKING_ENGINE_CLIENT_ID","GUESTY_BOOKING_ENGINE_CLIENT_SECRET","GUESTY_QUOTE_DIAGNOSTIC_ACCESS_TOKEN"].map(name=>({name,type:"secret_text"}));
  const after=[...before,{name:"GUESTY_EXPECTED_ACCOUNT_ID",type:"plain_text",text:ACCOUNT_ID},...Object.entries(FLAGS).map(([name,text])=>({name,text,type:"plain_text"})),{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB}];
@@ -64,3 +64,26 @@ for(const value of ["wrong",undefined]){
  assert.equal(f.calls(),1);
 }
 console.log("PASS: simulated upload rejects missing or incorrect account");
+
+const {diagnose}=await import("./inspect-nonblocking-isolated-target.mjs");
+assert.notEqual(BASELINE_VERSION,PREVIOUS_VERSION);
+async function inspectFixture({active=BASELINE_VERSION,latest=BASELINE_VERSION,percentage=100,unsafe=false}={}){
+ const bindings=fixture().after;
+ if(unsafe)bindings.find(b=>b.name==="BOOKING_REQUESTS_ENABLED").text="true";
+ const logs=[];
+ const ok=await diagnose({account:"a".repeat(32),token:"mock",report:x=>logs.push(x),transport:async(url,options)=>{
+  assert.equal(options.method,"GET");
+  let result;
+  if(url.endsWith("/d1/database/"+DB))result={uuid:DB,name:"zyenhomes-booking-test"};
+  else if(url.endsWith("/deployments"))result=[{created_on:"2026-01-01",versions:[{version_id:active,percentage}]}];
+  else if(url.endsWith("/versions"))result=[{id:latest,created_on:"2026-01-02"}];
+  else if(url.endsWith("/versions/"+BASELINE_VERSION))result={id:BASELINE_VERSION,resources:{bindings}};
+  else if(url.endsWith("/versions/"+PREVIOUS_VERSION))result={id:PREVIOUS_VERSION};
+  else throw Error("unexpected_path");
+  return {ok:true,status:200,json:async()=>({success:true,result})};
+ }});
+ return {ok,logs};
+}
+assert.equal((await inspectFixture()).ok,true);
+for(const opts of [{active:PREVIOUS_VERSION},{latest:PREVIOUS_VERSION},{percentage:50},{unsafe:true}])assert.equal((await inspectFixture(opts)).ok,false);
+console.log("PASS: read-only baseline, traffic and recovery safety checks");

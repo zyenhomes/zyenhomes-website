@@ -1,5 +1,5 @@
-import {verifyCandidate,DB,TARGET} from "./nonblocking-upload-preflight.mjs";
-const active="27eadf90-91a5-4da7-a917-1bc934a2d979";
+import {verifyCandidate,DB,TARGET,BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
+const active=BASELINE_VERSION;
 const saved=active;
 const candidate=process.env.APPROVED_CANDIDATE_VERSION;
 
@@ -20,6 +20,11 @@ const rows=Array.isArray(d)?d:d.deployments;
 if(!rows?.length)throw Error("missing_deployment");
 const latest=[...rows].sort((a,b)=>Date.parse(b.created_on)-Date.parse(a.created_on))[0];
 if(latest.versions?.length!==1||latest.versions[0].version_id!==active||latest.versions[0].percentage!==100)throw Error("active_traffic_mismatch");
+const versions=await get("Versions",worker+"/versions");
+const list=Array.isArray(versions)?versions:versions.items;
+if(!Array.isArray(list)||!list.length)throw Error("missing_versions");
+const newest=[...list].sort((a,b)=>Date.parse(b.metadata?.created_on??b.created_on)-Date.parse(a.metadata?.created_on??a.created_on))[0];
+if(newest.id!==candidate||!list.some(x=>x.id===active))throw Error("candidate_not_latest");
 const bindings=[];
 for(const id of [active,saved,candidate]){
  const v=await get("Version "+id.slice(0,8),worker+"/versions/"+id);

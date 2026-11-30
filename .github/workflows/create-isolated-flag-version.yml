@@ -44,7 +44,7 @@ jobs:
           assert re.fullmatch(r"[a-fA-F0-9]{32}",account)
           api="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/zyenhomes-guesty-auth-test-isolated2"
           headers={"Authorization":"Bearer "+os.environ["CF_TOKEN"]}
-          candidate="27eadf90-91a5-4da7-a917-1bc934a2d979"
+          candidate="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff"
           def traffic():
               status,j=request(api+"/deployments",headers=headers)
               assert status==200 and j["success"] is True
@@ -104,13 +104,14 @@ jobs:
         env:
           TEST_CONFIRMATION: UPLOAD_ONE_DISABLED_ISOLATED_VERSION
           APPROVED_COMMIT: ${{ github.sha }}
-          APPROVED_ACTIVE_VERSION: 27eadf90-91a5-4da7-a917-1bc934a2d979
-          APPROVED_LATEST_VERSION: 27eadf90-91a5-4da7-a917-1bc934a2d979
+          APPROVED_ACTIVE_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff
+          APPROVED_LATEST_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: node scripts/nonblocking-version-upload.mjs
   verify_uploaded:
-    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_UPLOADED_ISOLATED_VERSION' }}
+    # No new candidate exists yet; pin its exact ID after a separately approved upload.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -127,12 +128,13 @@ jobs:
 
       - name: Verify uploaded candidate without deployment
         env:
-          APPROVED_CANDIDATE_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff
+          APPROVED_CANDIDATE_VERSION: UNAPPROVED
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: node scripts/verify-nonblocking-uploaded-version.mjs
   deploy_isolated:
-    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'DEPLOY_ONE_DISABLED_ISOLATED_VERSION ') }}
+    # No new candidate exists yet; deployment requires a separate reviewed change and approval.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
@@ -168,7 +170,7 @@ jobs:
 
       - name: Verify candidate before deployment
         env:
-          APPROVED_CANDIDATE_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff
+          APPROVED_CANDIDATE_VERSION: UNAPPROVED
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: node scripts/verify-nonblocking-uploaded-version.mjs
@@ -179,7 +181,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: |
           ./node_modules/.bin/wrangler versions deploy \
-            2bf8a5a4-256f-4a90-bfb7-ca287200f4ff@100% \
+            UNAPPROVED@100% \
             --name zyenhomes-guesty-auth-test-isolated2 \
             --config cloudflare/wrangler.nonblocking-isolated-review.toml \
             --yes
@@ -192,8 +194,8 @@ jobs:
           import assert from "node:assert/strict";
           import {FLAGS,DB,TARGET} from "./scripts/nonblocking-upload-preflight.mjs";
 
-          const candidate="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
-          const rollback="27eadf90-91a5-4da7-a917-1bc934a2d979";
+          const candidate="UNAPPROVED";
+          const rollback="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
           const account=process.env.CLOUDFLARE_ACCOUNT_ID;
           const token=process.env.CLOUDFLARE_API_TOKEN;
           assert.match(account,/^[a-f0-9]{32}$/i);

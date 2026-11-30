@@ -1,5 +1,5 @@
 // Manual execution only. Never deploy or retry an uncertain upload.
-import {TARGET,DB,CONFIG,planUpload,verifyCandidate,verifyUploadConfig} from "./nonblocking-upload-preflight.mjs";
+import {TARGET,DB,CONFIG,BASELINE_VERSION,planUpload,verifyCandidate,verifyUploadConfig} from "./nonblocking-upload-preflight.mjs";
 import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 export async function uploadOne({read,upload,approvedVersion,approvedLatestVersion=approvedVersion}){
@@ -37,7 +37,7 @@ export async function uploadOne({read,upload,approvedVersion,approvedLatestVersi
 if(process.argv[1]&&import.meta.url===new URL("file://"+process.argv[1]).href){
  if(process.env.TEST_CONFIRMATION!=="UPLOAD_ONE_DISABLED_ISOLATED_VERSION")throw Error("approval_required");
  const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN,approvedVersion=process.env.APPROVED_ACTIVE_VERSION,approvedLatestVersion=process.env.APPROVED_LATEST_VERSION;
-  const approvedBaseline="27eadf90-91a5-4da7-a917-1bc934a2d979";
+  const approvedBaseline=BASELINE_VERSION;
  if(!/^[a-f0-9]{32}$/i.test(account??"")||!token||approvedVersion!==approvedBaseline||approvedLatestVersion!==approvedBaseline)throw Error("missing_configuration");
  const sha=spawnSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).stdout?.trim();
  if(!/^[a-f0-9]{40}$/.test(sha??"")||sha!==process.env.APPROVED_COMMIT)throw Error("commit_not_approved");
