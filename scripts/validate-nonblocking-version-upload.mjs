@@ -130,3 +130,17 @@ assert.deepEqual(await verifyFixture(),{candidate:EXISTING_CANDIDATE,active:BASE
 for(const opts of [{candidate:BASELINE_VERSION},{latest:BASELINE_VERSION},{active:EXISTING_CANDIDATE},{unsafe:true},{missingRecovery:true},{missingAccount:true},{lostSecret:true}])
  await assert.rejects(()=>verifyFixture(opts));
 console.log("PASS: exact existing candidate verified by ID; unsafe states rejected");
+
+const {verifyCode,SOURCE_COMMIT,ENTRY}=await import("./verify-isolated-code-provenance.mjs");
+const local=Buffer.from("export default {};\n");
+const module={name:ENTRY,content_type:"application/javascript+module",content_base64:local.toString("base64")};
+async function codeFixture({id=EXISTING_CANDIDATE,modules=[module],sourceCommit=SOURCE_COMMIT,main=ENTRY}={}){
+ return verifyCode({account:"a".repeat(32),token:"mock",candidate:EXISTING_CANDIDATE,sourceCommit,local,report:()=>{},transport:async(url,options)=>{
+  assert.equal(options.method,"GET");
+  assert.ok(url.endsWith("/versions/"+EXISTING_CANDIDATE+"?include=modules"));
+  return {ok:true,json:async()=>({success:true,result:{id,main_module:main,modules}})};
+ }});
+}
+assert.match((await codeFixture()).sha256,/^[a-f0-9]{64}$/);
+for(const opts of [{id:BASELINE_VERSION},{sourceCommit:"b".repeat(40)},{main:"other.js"},{modules:[]},{modules:[module,module]},{modules:[{...module,content_base64:Buffer.from("different").toString("base64")}]}])await assert.rejects(()=>codeFixture(opts));
+console.log("PASS: version-specific byte-for-byte code provenance checks");

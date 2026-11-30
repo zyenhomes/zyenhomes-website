@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA"
+        description: "VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA"
         required: true
         type: string
 permissions: {}
@@ -161,8 +161,50 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: node scripts/verify-nonblocking-uploaded-version.mjs
+  verify_code_provenance:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_ISOLATED_CODE_PROVENANCE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify existing inactive candidate and recovery bindings
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          path: approved-upload-source
+          persist-credentials: false
+      - name: Rebuild approved upload source without credentials or upload
+        working-directory: approved-upload-source
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "49e7065f33e9d16c4c41b8bdb3924c09f02f27df"
+          npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
+          ./node_modules/.bin/wrangler versions upload --dry-run --config cloudflare/wrangler.nonblocking-controlled-test.toml --outdir "$RUNNER_TEMP/isolated-provenance-bundle"
+      - name: Compare exact uploaded code module (GET only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          PROOF_SOURCE_COMMIT: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          PROOF_BUNDLE_DIR: ${{ runner.temp }}/isolated-provenance-bundle
+        run: node scripts/verify-isolated-code-provenance.mjs
   deploy_isolated:
-    # No new candidate exists yet; deployment requires a separate reviewed change and approval.
+    # Candidate exists; deployment remains hard-disabled until separate explicit approval.
     if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -182,7 +224,11 @@ jobs:
           APPROVAL: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
-          test "$APPROVAL" = "DEPLOY_ONE_DISABLED_ISOLATED_VERSION $(git rev-parse HEAD)"
+          test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
+          test "$GITHUB_REF" = "refs/heads/fast-track/nonblocking-inquiry"
+          test "$GITHUB_RUN_ATTEMPT" = "1"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVAL" = "DEPLOY_ONE_DISABLED_ISOLATED_VERSION $GITHUB_SHA 673b1e7d-f603-4c4f-9564-c9901cc03717"
 
       - uses: actions/setup-node@v4
         with:
@@ -199,20 +245,48 @@ jobs:
 
       - name: Verify candidate before deployment
         env:
-          APPROVED_CANDIDATE_VERSION: UNAPPROVED
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: node scripts/verify-nonblocking-uploaded-version.mjs
 
+      - uses: actions/checkout@v4
+        with:
+          ref: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          path: approved-upload-source
+          persist-credentials: false
+      - name: Rebuild approved upload source without credentials or upload
+        working-directory: approved-upload-source
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "49e7065f33e9d16c4c41b8bdb3924c09f02f27df"
+          npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
+          ./node_modules/.bin/wrangler versions upload --dry-run --config cloudflare/wrangler.nonblocking-controlled-test.toml --outdir "$RUNNER_TEMP/isolated-provenance-bundle"
+      - name: Compare exact uploaded code module (GET only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          PROOF_SOURCE_COMMIT: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          PROOF_BUNDLE_DIR: ${{ runner.temp }}/isolated-provenance-bundle
+        run: node scripts/verify-isolated-code-provenance.mjs
+      - name: Recheck inactive candidate and recovery immediately before deployment
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
       - name: Deploy exact existing isolated candidate
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: |
           ./node_modules/.bin/wrangler versions deploy \
-            UNAPPROVED@100% \
+            673b1e7d-f603-4c4f-9564-c9901cc03717@100% \
             --name zyenhomes-guesty-auth-test-isolated2 \
-            --config cloudflare/wrangler.nonblocking-isolated-review.toml \
+            --config cloudflare/wrangler.nonblocking-controlled-test.toml \
             --yes
       - name: Verify exact deployment and disabled safety flags
         env:
@@ -221,9 +295,9 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import assert from "node:assert/strict";
-          import {FLAGS,DB,TARGET} from "./scripts/nonblocking-upload-preflight.mjs";
+          import {FLAGS,DB,TARGET,verifyCandidate} from "./scripts/nonblocking-upload-preflight.mjs";
 
-          const candidate="UNAPPROVED";
+          const candidate="673b1e7d-f603-4c4f-9564-c9901cc03717";
           const rollback="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
           const account=process.env.CLOUDFLARE_ACCOUNT_ID;
           const token=process.env.CLOUDFLARE_API_TOKEN;
@@ -269,6 +343,16 @@ jobs:
 
           const previous=await get("/versions/"+rollback);
           assert.equal(previous.id,rollback);
+          verifyCandidate(previous.resources.bindings,bindings);
+          for(const [name,value] of Object.entries(FLAGS)){
+            const binding=previous.resources.bindings.find(b=>b.name===name);
+            assert.equal(binding?.type,"plain_text");
+            assert.equal(binding?.text,value);
+          }
+          const recoveryDb=previous.resources.bindings.filter(b=>b.type==="d1");
+          assert.equal(recoveryDb.length,1);
+          assert.equal(recoveryDb[0].name,"ISOLATED_BOOKING_DB");
+          assert.equal(recoveryDb[0].id,DB);
 
           console.log("PASS: exact isolated candidate at 100%");
           console.log("PASS: isolated database and disabled safety flags");
