@@ -8,7 +8,7 @@ function fixture(){
  const input={approvedVersion:"a",read:async path=>{
  if(path==="/deployments")return [{id:"deployment",created_on:"2026-01-01",versions:[{version_id:"a",percentage:100}]}];
  if(path==="/versions")return [{id:"a",created_on:"2026-01-01"},...(calls?[{id:"b",created_on:"2026-01-02"}]:[])];
- if(path==="/versions/a")return {resources:{bindings:before}};
+ if(path==="/versions/a")return {id:"a",resources:{bindings:before}};
  if(path==="/versions/b")return {resources:{bindings:after}};
  throw Error("unexpected path");
  },upload:async args=>{calls++;assert.deepEqual(args,["versions","upload","--config",CONFIG]) }};
@@ -18,7 +18,7 @@ let f=fixture();assert.deepEqual(await uploadOne(f.input),{versionId:"b",deploye
 f=fixture();f.input.approvedVersion="wrong";await assert.rejects(()=>uploadOne(f.input),/approved_baseline_changed/);assert.equal(f.calls(),0);
 f=fixture();f.after.at(-1).id="wrong";await assert.rejects(()=>uploadOne(f.input),/wrong_database/);assert.equal(f.calls(),1);
 f=fixture();let attempts=0;f.input.upload=async()=>{attempts++;throw Error("uncertain")};await assert.rejects(()=>uploadOne(f.input),/uncertain/);assert.equal(attempts,1);
-f=fixture();const original=f.input.read;f.input.approvedLatestVersion="saved";f.input.read=async p=>p==="/versions"?[...(await original(p)),{id:"saved",created_on:"2026-01-01T12:00:00Z"}]:p==="/versions/saved"?original("/versions/a"):original(p);assert.deepEqual(await uploadOne(f.input),{versionId:"b",deployed:false});
+f=fixture();const original=f.input.read;f.input.approvedLatestVersion="saved";f.input.read=async p=>p==="/versions"?[...(await original(p)),{id:"saved",created_on:"2026-01-01T12:00:00Z"}]:p==="/versions/saved"?{...(await original("/versions/a")),id:"saved"}:original(p);assert.deepEqual(await uploadOne(f.input),{versionId:"b",deployed:false});
 const isolatedDb={name:"ISOLATED_BOOKING_DB",type:"d1",id:DB};
 
 f=fixture();
@@ -26,7 +26,7 @@ let readBaseline=f.input.read;
 f.input.read=async p=>{
  const result=await readBaseline(p);
  if(p==="/versions/a"){
-  return {resources:{bindings:[...result.resources.bindings,isolatedDb]}};
+  return {...result,resources:{bindings:[...result.resources.bindings,isolatedDb]}};
  }
  return result;
 };
@@ -44,7 +44,7 @@ for(const invalid of [
  f.input.read=async p=>{
   const result=await read(p);
   if(p==="/versions/a"){
-   return {resources:{bindings:[...result.resources.bindings,...invalid]}};
+   return {...result,resources:{bindings:[...result.resources.bindings,...invalid]}};
   }
   return result;
  };
@@ -99,3 +99,34 @@ for(const mismatch of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_REF:"refs/heads/main"},{
  assert.throws(()=>assertUploadAuthorization({...approvalEnv,...mismatch},approvedSha),/approval_required/);
 assert.throws(()=>assertUploadAuthorization(approvalEnv,"b".repeat(40)),/approval_required/);
 console.log("PASS: exact commit-specific manual first-attempt authorization");
+
+f=fixture();
+const boundedRead=f.input.read;
+f.input.read=async p=>p==="/versions"&&f.calls()===0?[...(await boundedRead(p)),{id:"old",created_on:"2025-01-01"}]:boundedRead(p);
+assert.deepEqual(await uploadOne(f.input),{versionId:"b",deployed:false});
+console.log("PASS: bounded historical version list does not imply deletion");
+const {verifyExisting,EXISTING_CANDIDATE}=await import("./verify-nonblocking-uploaded-version.mjs");
+async function verifyFixture({candidate=EXISTING_CANDIDATE,latest=EXISTING_CANDIDATE,active=BASELINE_VERSION,unsafe=false,missingRecovery=false,missingAccount=false,lostSecret=false}={}){
+ const uploaded=fixture().after;
+ const baseline=uploaded.filter(b=>b.name!=="GUESTY_EXPECTED_ACCOUNT_ID").map(b=>({...b}));
+ if(unsafe)uploaded.find(b=>b.name==="BOOKING_REQUESTS_ENABLED").text="true";
+ if(missingAccount)uploaded.splice(uploaded.findIndex(b=>b.name==="GUESTY_EXPECTED_ACCOUNT_ID"),1);
+ if(lostSecret)uploaded.shift();
+ return verifyExisting({account:"a".repeat(32),token:"mock",candidate,report:()=>{},transport:async(url,options)=>{
+  assert.equal(options.method,"GET");
+  let result;
+  if(url.endsWith("/d1/database/"+DB))result={uuid:DB,name:"zyenhomes-booking-test"};
+  else if(url.endsWith("/deployments"))result=[{id:"active",created_on:"2026-01-01",versions:[{version_id:active,percentage:100}]}];
+  else if(url.endsWith("/versions"))result=[{id:latest,created_on:"2026-01-02"}];
+  else if(url.endsWith("/versions/"+BASELINE_VERSION)){
+   if(missingRecovery)return {ok:false,status:404};
+   result={id:BASELINE_VERSION,resources:{bindings:baseline}};
+  }else if(url.endsWith("/versions/"+EXISTING_CANDIDATE))result={id:EXISTING_CANDIDATE,resources:{bindings:uploaded}};
+  else throw Error("unexpected_path");
+  return {ok:true,status:200,json:async()=>({success:true,result})};
+ }});
+}
+assert.deepEqual(await verifyFixture(),{candidate:EXISTING_CANDIDATE,active:BASELINE_VERSION,deployed:false});
+for(const opts of [{candidate:BASELINE_VERSION},{latest:BASELINE_VERSION},{active:EXISTING_CANDIDATE},{unsafe:true},{missingRecovery:true},{missingAccount:true},{lostSecret:true}])
+ await assert.rejects(()=>verifyFixture(opts));
+console.log("PASS: exact existing candidate verified by ID; unsafe states rejected");

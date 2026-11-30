@@ -38,14 +38,20 @@ export async function uploadOne({read,upload,approvedVersion,approvedLatestVersi
  const added=after.ids.filter(x=>!before.ids.includes(x));
  if(added.length!==1)throw Error("unexpected_version_count");
  const candidate=await read("/versions/"+encodeURIComponent(added[0]));
- if(before.ids.some(id=>!after.ids.includes(id)))throw Error("baseline_version_missing");
+ // A bounded list may omit older versions; verify the relevant baseline IDs directly.
+ for(const id of new Set([before.active,before.latest])){
+  const retained=await read("/versions/"+encodeURIComponent(id));
+  if(retained.id!==id||!Array.isArray(retained.resources?.bindings))throw Error("baseline_version_missing");
+ }
  if(after.active!==before.active||after.latest!==added[0])throw Error("unexpected_version_state");
  verifyCandidate(bindings,candidate.resources?.bindings);
  verifyCandidate(latestBindings,candidate.resources?.bindings);
  return {versionId:added[0],deployed:false};
 }
-// No invocation at module import. Explicit CLI approval and pinned commit required.
+// No invocation at module import. The authorized upload has already been consumed.
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ throw Error("upload_disabled_existing_candidate_requires_verification");
+ /* Historical CLI implementation retained for review; no executable upload path.
  const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN,approvedVersion=process.env.APPROVED_ACTIVE_VERSION,approvedLatestVersion=process.env.APPROVED_LATEST_VERSION;
   const approvedBaseline=BASELINE_VERSION;
  if(!/^[a-f0-9]{32}$/i.test(account??"")||!token||approvedVersion!==approvedBaseline||approvedLatestVersion!==approvedBaseline)throw Error("missing_configuration");
@@ -57,4 +63,5 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const db=await get("/d1/database/"+DB);if(db.uuid!==DB||db.name!=="zyenhomes-booking-test")throw Error("database_mismatch");
  const result=await uploadOne({approvedVersion,approvedLatestVersion,read:p=>get("/workers/scripts/"+TARGET+p),upload:async args=>{const r=spawnSync("node_modules/.bin/wrangler",args,{encoding:"utf8",timeout:90000});if(r.status!==0)throw Error("upload_uncertain_inspect_before_retry");}});
  console.log("Verified inactive candidate:",result.versionId);
+ */
 }
