@@ -885,8 +885,8 @@ jobs:
           JS
           echo 'PASS: dry run only; no Cloudflare upload or deployment'
   upload_restricted_activation_version:
-    # One explicit commit and checksum approval; deployment and inquiry remain disabled.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION {0} 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
+    # Disabled after failed preflight; separate retry approval required.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation

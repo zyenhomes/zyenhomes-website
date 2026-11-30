@@ -1,5 +1,6 @@
 // Build-only staging: exact approved source, read-only Cloudflare metadata, no Guesty requests.
 import {execFileSync} from "node:child_process";
+import {readMetadata} from "./controlled-activation-metadata.mjs";
 import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
 import {join} from "node:path";
 import {prepareActivationArtifact,SECRET_SOURCE} from "./controlled-activation-artifact.mjs";
@@ -13,11 +14,7 @@ if(!source||!stage||execFileSync("git",["-C",source,"rev-parse","HEAD"],{encodin
 const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN;
 if(!/^[a-f0-9]{32}$/i.test(account??"")||!token)throw Error("missing_read_credentials");
 const base="https://api.cloudflare.com/client/v4/accounts/"+account;
-async function get(path){
- const r=await fetch(base+path,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,Accept:"application/json"}});
- if(!r.ok)throw Error("metadata_read_failed");
- const j=await r.json();if(j.success!==true||!j.result)throw Error("metadata_read_failed");return j.result;
-}
+async function get(path){return readMetadata({url:base+path,label:path,token,transport:fetch});}
 const root="/workers/scripts/"+TARGET;
 async function traffic(){const d=await get(root+"/deployments"),rows=Array.isArray(d)?d:d.deployments;const latest=[...rows].sort((a,b)=>Date.parse(b.created_on)-Date.parse(a.created_on))[0];if(latest?.versions?.length!==1||latest.versions[0].version_id!==DISABLED_ACTIVE||latest.versions[0].percentage!==100)throw Error("active_changed");return latest.id;}
 const before=await traffic();
