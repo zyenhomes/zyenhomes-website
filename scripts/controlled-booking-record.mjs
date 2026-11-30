@@ -158,14 +158,14 @@ export async function openControlledBookingStore({account,token,transport}={}){
         throw Error("record_insert_unverified_do_not_retry");
       const check=await query(READ_RECORD_SQL,[CONTROLLED_REQUEST_ID]);
       const row=check.results.length===1?check.results[0]:null;
-      const expected={request_id:CONTROLLED_REQUEST_ID,property_id:PROPERTY_ID,
+      const expectedRecord={request_id:CONTROLLED_REQUEST_ID,property_id:PROPERTY_ID,
         guest_name:g.name,guest_email:g.email,guest_phone:g.phone,
         check_in:TEST_BOOKING.checkIn,check_out:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,
         message:"Controlled integration test - do not confirm or collect payment.",
         quote_total_cents:a.total_cents,quote_currency:"CAD",request_status:"received",
         guesty_sync_status:"pending",guesty_reference:null,marketing_consent:0,
         guesty_quote_id:a.quote_id,guesty_sync_claim_token:null,guesty_sync_attempt_count:0};
-      if(!row||!Object.entries(expected).every(([k,v])=>row[k]===v))
+      if(!row||!Object.entries(expectedRecord).every(([k,v])=>row[k]===v))
         throw Error("record_readback_unverified_do_not_retry");
       return Object.freeze({requestId:CONTROLLED_REQUEST_ID,quoteId:a.quote_id,
         ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:"CAD",totalCents:a.total_cents});
