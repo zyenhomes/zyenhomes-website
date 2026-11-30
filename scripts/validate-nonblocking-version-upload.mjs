@@ -144,3 +144,15 @@ async function codeFixture({id=EXISTING_CANDIDATE,modules=[module],sourceCommit=
 assert.match((await codeFixture()).sha256,/^[a-f0-9]{64}$/);
 for(const opts of [{id:BASELINE_VERSION},{sourceCommit:"b".repeat(40)},{main:"other.js"},{modules:[]},{modules:[module,module]},{modules:[{...module,content_base64:Buffer.from("different").toString("base64")}]}])await assert.rejects(()=>codeFixture(opts));
 console.log("PASS: version-specific byte-for-byte code provenance checks");
+
+const {authorizeDeployment}=await import("./authorize-isolated-deployment.mjs");
+const deployEnv={GITHUB_SHA:approvedSha,GITHUB_EVENT_NAME:"workflow_dispatch",
+ GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",
+ APPROVAL:"DEPLOY_ONE_DISABLED_ISOLATED_VERSION "+approvedSha+" "+EXISTING_CANDIDATE};
+assert.equal(authorizeDeployment(deployEnv,approvedSha),true);
+for(const mismatch of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_REF:"refs/heads/main"},{GITHUB_EVENT_NAME:"pull_request"},
+ {GITHUB_SHA:"b".repeat(40)},{APPROVAL:""},{APPROVAL:deployEnv.APPROVAL+" extra"},
+ {APPROVAL:deployEnv.APPROVAL.replace(EXISTING_CANDIDATE,BASELINE_VERSION)}])
+ assert.throws(()=>authorizeDeployment({...deployEnv,...mismatch},approvedSha),/deployment_approval_required/);
+assert.throws(()=>authorizeDeployment(deployEnv,"b".repeat(40)),/deployment_approval_required/);
+console.log("PASS: exact commit and candidate first-attempt deployment gate");

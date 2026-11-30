@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA"
+        description: "VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
         required: true
         type: string
 permissions: {}
@@ -204,8 +204,8 @@ jobs:
           PROOF_BUNDLE_DIR: ${{ runner.temp }}/isolated-provenance-bundle
         run: node scripts/verify-isolated-code-provenance.mjs
   deploy_isolated:
-    # Candidate exists; deployment remains hard-disabled until separate explicit approval.
-    if: ${{ false }}
+    # Manual exact commit and candidate authorization, first attempt only.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('DEPLOY_ONE_DISABLED_ISOLATED_VERSION {0} 673b1e7d-f603-4c4f-9564-c9901cc03717', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
@@ -224,11 +224,7 @@ jobs:
           APPROVAL: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
-          test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
-          test "$GITHUB_REF" = "refs/heads/fast-track/nonblocking-inquiry"
-          test "$GITHUB_RUN_ATTEMPT" = "1"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$APPROVAL" = "DEPLOY_ONE_DISABLED_ISOLATED_VERSION $GITHUB_SHA 673b1e7d-f603-4c4f-9564-c9901cc03717"
+          node scripts/authorize-isolated-deployment.mjs
 
       - uses: actions/setup-node@v4
         with:
@@ -239,9 +235,10 @@ jobs:
           node scripts/validate-nonblocking-isolated-worker.mjs
           node scripts/validate-nonblocking-upload-preflight.mjs
           node scripts/validate-nonblocking-version-upload.mjs
+          node scripts/validate-nonblocking-controlled-invocation.mjs
 
       - name: Install pinned Wrangler
-        run: npm install --no-save --no-package-lock wrangler@4.168.0
+        run: npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
 
       - name: Verify candidate before deployment
         env:
@@ -280,9 +277,13 @@ jobs:
         run: node scripts/verify-nonblocking-uploaded-version.mjs
       - name: Deploy exact existing isolated candidate
         env:
+          APPROVAL: ${{ inputs.confirmation }}
+          WRANGLER_SEND_METRICS: 'false'
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: |
+          set -euo pipefail
+          node scripts/authorize-isolated-deployment.mjs
           ./node_modules/.bin/wrangler versions deploy \
             673b1e7d-f603-4c4f-9564-c9901cc03717@100% \
             --name zyenhomes-guesty-auth-test-isolated2 \
