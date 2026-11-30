@@ -96,3 +96,10 @@ await assert.rejects(()=>store.inspectApprovedQuote({expected:APPROVED_QUOTE}));
 await assert.rejects(()=>store.prepareRecord({...input,expected:APPROVED_QUOTE}));
 assert.equal(f.writes(),0);f.db.close();
 console.log("PASS: exact existing quote authorization, provenance, pricing and expiration; mismatches cannot insert");
+
+f=fixture();f.seed();store=await openControlledBookingStore(f.options);
+await store.prepareRecord(input);
+assert.deepEqual(await store.inspectInquiryAudit(),{syncStatus:"pending",attemptCount:0,audit:[]});
+await assert.rejects(()=>store.readPreparedRecord({...input,expectedAudit:APPROVED_QUOTE}));
+assert.equal(f.writes(),1);f.db.close();
+console.log("PASS: prepared inquiry audit is read only and exact quote provenance is required when supplied");

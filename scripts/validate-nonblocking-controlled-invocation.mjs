@@ -73,3 +73,18 @@ for(const mutate of [f=>f.deployment.versions[0].percentage=50,
 console.log("PASS: controlled invocation exact approval, absolute deadline and bounded authenticated body");
 console.log("PASS: exact active isolated candidate, disabled recovery and binding verification");
 console.log("PASS: one invocation only, no automatic retry after timeout or uncertain result");
+
+const {authorizeInquiry,assertPreparedInquiry}=await import("./authorize-controlled-inquiry.mjs");
+const {APPROVED_QUOTE}=await import("./authorize-controlled-booking.mjs");
+const {EXISTING_CANDIDATE}=await import("./verify-nonblocking-uploaded-version.mjs");
+const head="b".repeat(40),before=Date.parse(APPROVED_QUOTE.expiresAt)-600000;
+const approvalEnv={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"EXECUTE_ONE_CONTROLLED_INQUIRY "+head+" "+candidate+" "+APPROVED_QUOTE.quoteId+" "+APPROVED_QUOTE.ratePlanId+" "+APPROVED_QUOTE.totalCents};
+assert.equal(authorizeInquiry(approvalEnv,head,before).candidate,candidate);
+assert.equal(assertPreparedInquiry(APPROVED_QUOTE,before),true);
+for(const patch of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_REF:"refs/heads/main"},{GITHUB_EVENT_NAME:"pull_request"},{APPROVAL:approvalEnv.APPROVAL.replace(candidate,EXISTING_CANDIDATE)},{APPROVAL:approvalEnv.APPROVAL.replace(candidate,RECOVERY_VERSION)},{APPROVAL:approvalEnv.APPROVAL.replace("166140","166141")}])assert.throws(()=>authorizeInquiry({...approvalEnv,...patch},head,before));
+assert.throws(()=>authorizeInquiry(approvalEnv,head,Date.parse(APPROVED_QUOTE.expiresAt)));
+assert.throws(()=>assertPreparedInquiry({...APPROVED_QUOTE,totalCents:1},before));
+assert.throws(()=>buildControlledApproval({...input,deadline:new Date(now+119000).toISOString()}));
+f=fixture();
+await assert.rejects(()=>verifyControlledDeployment({account,token,candidate:EXISTING_CANDIDATE,transport:f.transport,now}));
+console.log("PASS: existing quote-specific authorization, disabled candidates rejected, minimum execution window");

@@ -1,5 +1,6 @@
 // No implicit fetch, no CLI, no deployment or secret mutation.
 import {DB,TARGET} from "./nonblocking-upload-preflight.mjs";
+import {EXISTING_CANDIDATE} from "./verify-nonblocking-uploaded-version.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 import {CONTROLLED_REQUEST_ID,PROPERTY_ID} from "./controlled-booking-record.mjs";
 import {DISABLED_FLAGS,assertControlledApproval,assertControlledCutoff} from "../cloudflare/guesty-nonblocking-controlled-guard.js";
@@ -8,7 +9,7 @@ export const ISOLATED_INQUIRY_URL="https://zyenhomes-guesty-auth-test-isolated2.
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export async function verifyControlledDeployment({account,token,candidate,transport,now=Date.now()}={}){
  if(!/^[a-f0-9]{32}$/i.test(account??"")||typeof token!=="string"||!token.trim()||
-    !uuid.test(candidate??"")||candidate===RECOVERY_VERSION||typeof transport!=="function"||!Number.isFinite(now))
+    !uuid.test(candidate??"")||[RECOVERY_VERSION,EXISTING_CANDIDATE].includes(candidate.toLowerCase())||typeof transport!=="function"||!Number.isFinite(now))
    throw Error("controlled_deployment_input_invalid");
  const root="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/"+TARGET;
  async function get(path){
@@ -61,7 +62,7 @@ export function buildControlledApproval({record,expectedQuoteId,expectedRatePlan
     !(Date.parse(deadline)>now)||Date.parse(deadline)>now+900000)
    throw Error("controlled_approval_identity_mismatch");
  const expires=Math.min(now+300000,Date.parse(record.expiresAt),Date.parse(deadline));
- if(!(expires>now+30000))throw Error("controlled_approval_window_too_short");
+ if(!(expires>now+120000))throw Error("controlled_approval_window_too_short");
  const a={approved:true,requestId:CONTROLLED_REQUEST_ID,attemptId:"attempt-"+runId,claimToken:"claim-"+runId,
    propertyId:PROPERTY_ID,checkIn:TEST_BOOKING.checkIn,checkOut:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,
    accountId:TEST_BOOKING.accountId,listingId:TEST_BOOKING.listingId,quoteId:record.quoteId,
