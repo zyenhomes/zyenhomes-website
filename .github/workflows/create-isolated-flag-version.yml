@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "VERIFY_PREPARED_CONTROLLED_INQUIRY, VERIFY_EXISTING_CONTROLLED_QUOTE, PREPARE_ONE_CONTROLLED_BOOKING followed by approved commit SHA and quote ID, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
+        description: "BUILD_RESTRICTED_ACTIVATION_BUNDLE commit startUTC cutoffUTC, VERIFY_PREPARED_CONTROLLED_INQUIRY, VERIFY_EXISTING_CONTROLLED_QUOTE, PREPARE_ONE_CONTROLLED_BOOKING followed by approved commit SHA and quote ID, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
         required: true
         type: string
 permissions: {}
@@ -820,6 +820,70 @@ jobs:
           console.log("PASS: exact pending prepared booking record, unexpired quote provenance and zero inquiry attempts");
           console.log(JSON.stringify(record));
           JS
+  build_restricted_activation_bundle:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'BUILD_RESTRICTED_ACTIVATION_BUNDLE ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c2b8810f474396f3477dab256bb463070343256c
+          path: approved-activation-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only preflight and materialize exact overlay
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          APPROVED_SOURCE_DIR: ${{ github.workspace }}/approved-activation-source
+          STAGING_DIR: ${{ runner.temp }}/activation-overlay
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          set -euo pipefail
+          read -r command commit start cutoff extra <<< "$APPROVAL"
+          test "$command" = BUILD_RESTRICTED_ACTIVATION_BUNDLE
+          test "$commit" = c2b8810f474396f3477dab256bb463070343256c
+          test -z "$extra"
+          ACTIVATION_START="$start" ACTIVATION_CUTOFF="$cutoff" node scripts/stage-controlled-activation-bundle.mjs
+      - name: Build exact bundle without credentials or upload
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test -z "${CLOUDFLARE_API_TOKEN:-}${CLOUDFLARE_API_KEY:-}${CLOUDFLARE_ACCOUNT_ID:-}"
+          stage="$RUNNER_TEMP/activation-source"
+          overlay="$RUNNER_TEMP/activation-overlay"
+          toolchain="$RUNNER_TEMP/activation-toolchain"
+          bundle="$RUNNER_TEMP/activation-bundle"
+          mkdir "$stage" "$toolchain"
+          git -C approved-activation-source archive HEAD | tar -x -C "$stage"
+          for f in "$overlay"/cloudflare__*; do name="${f##*/}"; cp "$f" "$stage/cloudflare/${name#cloudflare__}"; done
+          printf '%s\n' '{"name":"activation-toolchain","version":"1.0.0","private":true}' > "$toolchain/package.json"
+          npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          cd "$stage"
+          "$toolchain/node_modules/.bin/wrangler" versions upload --dry-run --config cloudflare/wrangler.nonblocking-activation-artifact.toml --outdir "$bundle"
+          node --input-type=module - "$bundle" "$overlay/manifest.json" <<'JS'
+          import {readdirSync,readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const [dir,manifest]=process.argv.slice(2),entry='guesty-nonblocking-isolated-worker-candidate.js';
+          const files=readdirSync(dir,{withFileTypes:true});
+          if(!files.some(f=>f.name===entry&&f.isFile())||files.some(f=>!f.isFile()||![entry,entry+'.map','README.md'].includes(f.name)))throw Error('unexpected_bundle_modules');
+          const bytes=readFileSync(dir+'/'+entry);if(!bytes.length)throw Error('empty_bundle');
+          console.log('PASS: complete single executable module SHA-256 '+createHash('sha256').update(bytes).digest('hex'));
+          console.log('Fixed window and source: '+JSON.stringify(JSON.parse(readFileSync(manifest,'utf8'))));
+          JS
+          echo 'PASS: dry run only; no Cloudflare upload or deployment'
   execute_controlled_inquiry:
     # Disabled until explicit isolated activation and live inquiry approval.
     if: ${{ false }}
