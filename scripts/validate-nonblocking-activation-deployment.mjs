@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {deploymentPlan,restorePlan,CANDIDATE,RESTORE,verifyRecovery} from "./controlled-activation-deployment.mjs";
+import {START,CUTOFF,BUILD_SHA} from "./controlled-activation-version-only.mjs";
+import {DB,FLAGS} from "./nonblocking-upload-preflight.mjs";
+const now=Date.parse(START);
+assert.equal(deploymentPlan({now,active:RESTORE,attemptCount:0}).sha256,BUILD_SHA);
+for(const patch of [{now:now-1},{now:Date.parse(CUTOFF)-240000},{active:CANDIDATE},{attemptCount:1}])assert.throws(()=>deploymentPlan({now,active:RESTORE,attemptCount:0,...patch}));
+assert.equal(restorePlan({active:CANDIDATE}).version,RESTORE);
+assert.equal(restorePlan({active:RESTORE}).alreadyRestored,true);
+assert.throws(()=>restorePlan({active:"unknown"}));
+const b=[{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB},...Object.entries(FLAGS).map(([name,text])=>({name,type:"plain_text",text}))];
+verifyRecovery({id:RESTORE,resources:{bindings:b}},RESTORE);
+assert.throws(()=>verifyRecovery({id:RESTORE,resources:{bindings:[...b,{name:"OTHER",type:"d1",id:DB}]}},RESTORE));
+const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
+for(const job of ["deploy_restricted_activation","restore_restricted_activation","execute_controlled_inquiry","upload_restricted_activation_version"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
+console.log("PASS: exact deployment target, fixed window, recovery target and disabled mutation gates");
