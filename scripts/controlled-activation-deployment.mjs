@@ -9,7 +9,7 @@ import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
 import {openControlledBookingStore} from "./controlled-booking-record.mjs";
 export const PRIOR_CANDIDATE="69a0ec03-001f-47ef-b27d-a7cbc33ef20e";
 // Verified exact remote executable and bindings in upload run 46516491118.
-export const CANDIDATE="UNVERIFIED_NEW_WINDOW";
+export const CANDIDATE="d01aa5a2-3749-4485-a7a8-787b0da152dd";
 export const RESTORE=DISABLED_ACTIVE;
 const RECOVERY_SHA="41709ac99d346c2b02c04c2ade3a06858cd43a35a11fea40815e867ced41789c";
 export function deploymentPlan({now=Date.now(),active,attemptCount}={}){
