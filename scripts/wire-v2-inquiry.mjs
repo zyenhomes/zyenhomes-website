@@ -35,6 +35,6 @@ export async function runV2Inquiry(input){
  if(!V2_LIVE_ENABLED)throw Error("v2_live_disabled");
  const {record,guest,runId,deadline,token,transport,clock=Date.now}=input;
  if(record?.requestId!==V2_ID.requestId||record.readbackVerified!==true||record.inquiryAuthorized!==false)throw Error("v2_readback_required");
- const approval=buildControlledApproval({record:{...record,expiresAt:record.expiry},expectedQuoteId:V2_ID.quoteId,expectedRatePlanId:record.ratePlanId,expectedTotalCents:V2_ID.totalCents,requestId:V2_ID.requestId,guest,runId,deadline,now:clock()});
- return runV2Sequence({deploy:input.deploy,restore:input.restore,verifyDisabled:input.verifyDisabled,invoke:()=>invokeControlledInquiry({approval,token,transport,deadline,now:clock})});
+ const approval=()=>buildControlledApproval({record:{...record,expiresAt:record.expiry},expectedQuoteId:V2_ID.quoteId,expectedRatePlanId:record.ratePlanId,expectedTotalCents:V2_ID.totalCents,requestId:V2_ID.requestId,guest,runId,deadline,now:clock()});
+ return runV2Sequence({deploy:input.deploy,restore:input.restore,verifyDisabled:input.verifyDisabled,invoke:()=>invokeControlledInquiry({approval:approval(),token,transport,deadline,now:clock})});
 }

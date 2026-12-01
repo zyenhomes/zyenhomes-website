@@ -1,0 +1,38 @@
+name: Validate V2 restricted Worker builds (offline)
+on:
+  pull_request:
+    paths:
+      - 'cloudflare/**'
+      - 'scripts/**'
+      - '.github/workflows/validate-v2-restricted-builds.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local build tool
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/v2-toolchain"
+          printf '%s\n' '{"name":"v2-toolchain","version":"1.0.0","private":true}' > "$RUNNER_TEMP/v2-toolchain/package.json"
+          npm install --prefix "$RUNNER_TEMP/v2-toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/v2-toolchain/node_modules/wrangler/package.json")" = 4.169.1
+      - name: Dry-run both restricted Worker artifacts
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          for mode in registration inquiry; do
+            node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/v2-$mode" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" "$mode"
+          done
