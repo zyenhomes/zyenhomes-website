@@ -12,3 +12,6 @@ for(const status of [401,403,429,503]){calls=[];await assert.rejects(()=>authent
 calls=[];await assert.rejects(()=>authenticateAndRead({...input,env:{...env,GITHUB_RUN_ATTEMPT:"2"}}));assert.equal(calls.length,0);
 assert.throws(()=>authorizeFreshDiagnostic(env,head,Date.parse(a.expiresAt)));
 console.log("PASS: one OAuth request, one GET, no retry, exact quote, expired or unauthorized runs blocked");
+
+const {readFileSync}=await import("node:fs");
+assert.match(readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8"),/authenticate_read_existing_quote_once:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);

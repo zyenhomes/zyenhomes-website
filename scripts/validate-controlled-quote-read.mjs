@@ -6,7 +6,7 @@ const now=Date.parse(a.expiresAt)-600000;
 const q={_id:a.quoteId,accountId:b.accountId,unitTypeId:b.listingId,checkInDateLocalized:b.checkIn,checkOutDateLocalized:b.checkOut,guestsCount:b.guests,status:"valid",createdAt:new Date(now-1000).toISOString(),expiresAt:a.expiresAt,rates:{ratePlans:[{ratePlan:{_id:a.ratePlanId,money:{currency:"CAD",invoiceItems:[{amount:1661.4}]}}}]}};
 assert.deepEqual(parseRetrievedQuote(q,{id:a.quoteId,account:b.accountId,now}),q);
 assert.deepEqual(parseRetrievedQuote({results:q},{id:a.quoteId,account:b.accountId,now}),q);
-for(const [raw,code] of [[{results:[q]},"shape"],[{...q,accountId:"wrong"},"identity"],[{...q,expiresAt:new Date(now).toISOString()},"expiry"],[{...q,rates:null},"invoice"]])assert.throws(()=>parseRetrievedQuote(raw,{id:a.quoteId,account:b.accountId,now}),new RegExp("quote_read_"+code+"_invalid"));
+for(const [raw,code] of [[{results:[q]},"shape"],[{...q,accountId:"wrong"},"identity_account"],[{...q,expiresAt:new Date(now).toISOString()},"expiry"],[{...q,rates:null},"invoice"]])assert.throws(()=>parseRetrievedQuote(raw,{id:a.quoteId,account:b.accountId,now}),new RegExp("quote_read_"+code+"_invalid"));
 assert.equal(authFailure({reason:"authentication_rejected",status:429}),"quote_auth_429");
 assert.equal(authFailure({reason:"transport_error"}),"quote_auth_transport");
 let calls=0;
@@ -15,3 +15,6 @@ for(const status of [400,401,403,404,410,429,503]){calls=0;await assert.rejects(
 calls=0;await assert.rejects(()=>retrieveControlledQuote({...input,getToken:async()=>{throw Error("quote_auth_429")},transport:async()=>{calls++;}}),/quote_auth_429/);assert.equal(calls,0);
 assert.deepEqual(await retrieveControlledQuote({...input,transport:async()=>({ok:true,json:async()=>q})}),q);
 console.log("PASS: exact quote read contract, response validation, auth and HTTP diagnostics; no live calls");
+
+for(const [key,value,field] of [["_id","wrong","id"],["accountId",undefined,"account"],["status",undefined,"status"],["status","expired","status"],["unitTypeId","wrong","listing"],["checkInDateLocalized","wrong","check_in"],["checkOutDateLocalized","wrong","check_out"],["guestsCount","6","guests"]])assert.throws(()=>parseRetrievedQuote({...q,[key]:value},{id:a.quoteId,account:b.accountId,now}),new RegExp("^quote_read_identity_"+field+"_invalid$"));
+console.log("PASS: field-specific diagnostics without raw values or relaxed validation");
