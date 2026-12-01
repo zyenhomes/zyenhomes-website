@@ -1256,4 +1256,6 @@ jobs:
         with:
           node-version: '22'
       - name: Validate isolated v2 registration plan offline
-        run: node scripts/validate-v2-quote-registration.mjs
+        run: |
+          node scripts/validate-v2-quote-registration.mjs
+          node scripts/validate-v2-inquiry-preparation.mjs
