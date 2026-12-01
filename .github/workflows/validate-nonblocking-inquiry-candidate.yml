@@ -53,6 +53,7 @@ jobs:
           node scripts/validate-existing-guesty-quote-diagnostic.mjs
           node scripts/validate-authenticate-and-read-existing-quote.mjs
           node scripts/validate-compare-new-guesty-quote.mjs
+          node scripts/validate-v2-quote-registration.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs

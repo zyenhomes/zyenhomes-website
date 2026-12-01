@@ -1241,3 +1241,19 @@ jobs:
           import {makeComparisonSession} from "./scripts/compare-new-guesty-quote.mjs";
           console.log(JSON.stringify(await makeComparisonSession({env:process.env,head:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),transport:fetch,claimTransport:fetch})()));
           JS
+
+  prepare_v2_quote_registration:
+    # Offline plan only; separate authorization and verified rate plan required for any database execution.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate isolated v2 registration plan offline
+        run: node scripts/validate-v2-quote-registration.mjs
