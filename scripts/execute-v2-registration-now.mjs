@@ -12,7 +12,7 @@ import {UPLOAD_CLAIM,UPLOAD_START,UPLOAD_CUTOFF} from "./run-v2-pinned-upload.mj
 import {makeRegistrationInvocation} from "./run-v2-registration-release.mjs";
 import {runV2Sequence} from "./wire-v2-inquiry.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
-export const IMMEDIATE_ENABLED=true;
+export const IMMEDIATE_ENABLED=false;
 export function authorizeImmediate({env,head,now}){
  if(!IMMEDIATE_ENABLED||!env||! /^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!=="zyenhomes/zyenhomes-website"||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!=="REGISTER_V2_NOW "+head+" "+BUILDS.registration.checksum||!Number.isFinite(now)||now+1200000>=Date.parse(V2_ID.expiresAt))throw Error("v2_immediate_approval_invalid");
 }

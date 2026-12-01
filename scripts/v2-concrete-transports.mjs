@@ -60,7 +60,7 @@ export function makeCloudflareV2({account,token,transport,clock=Date.now}){
  // No sequential fallback: if service rejects the array, fail closed.
  function binding({allowBatch=false}={}){
  if(allowBatch)throw Error("v2_rest_atomicity_unverified");
- const allowedRead=new Set(["SELECT * FROM controlled_quote_attempts WHERE test_key=?","SELECT * FROM booking_requests WHERE request_id=?","SELECT attempt_id FROM guesty_inquiry_sync_attempts WHERE request_id=?"]);
+ const allowedRead=new Set(["SELECT * FROM controlled_quote_attempts WHERE test_key=?","SELECT * FROM booking_requests WHERE request_id=?","SELECT attempt_id FROM guesty_inquiry_sync_attempts WHERE request_id=?","SELECT attempt_id,request_id,claim_token,outcome,guesty_reference,completed_at FROM guesty_inquiry_sync_attempts WHERE request_id=?"]);
  const issued=new WeakSet();let used=false;
  function prepare(sql){if(!allowedRead.has(sql)&&![INSERT_V2_AUDIT,INSERT_V2_RECORD,ASSERT_ONE].includes(sql))throw Error("v2_sql_denied");const x={sql,params:[],bind(...p){this.params=p;return this},async all(){if(!allowedRead.has(sql))throw Error("v2_single_write_denied");const rows=await request(database+"/query","POST",{sql,params:this.params});if(rows?.length!==1||rows[0].success!==true||!Array.isArray(rows[0].results))throw Error("v2_read_invalid");return rows[0]},async first(){const r=await this.all();if(r.results.length!==1)throw Error("v2_read_count_invalid");return r.results[0]}};issued.add(x);return x;}
  return {prepare,async batch(){throw Error("v2_rest_atomicity_unverified");}};
