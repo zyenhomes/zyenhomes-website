@@ -53,3 +53,10 @@ let probes=0;const root="https://example.invalid";const probeTransport=async(url
 await waitRuntime({root,mode:"isolated_candidate",transport:probeTransport,sleep:async()=>{},report:()=>{}});assert.equal(probes,3);
 await assert.rejects(()=>waitRuntime({root,mode:"controlled_release",token:"mock",transport:async(url,o)=>{assert.equal(o.method,"GET");return url===root+"/"?{status:200,json:async()=>({mode:"controlled_release",liveWritesEnabled:true,databaseWritesEnabled:true})}:{status:401};},report:()=>{}}),/worker_authentication_mismatch/);
 console.log("PASS: bounded read-only propagation and authentication diagnostics");
+
+for(const name of ["deploy_isolated","restore_disabled"])assert.match(workflow,new RegExp(name+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
+assert.ok(workflow.includes("BUILD_CORRECTED_RESTRICTED_BUNDLE"));
+assert.ok(workflow.includes("ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7"));
+let retry=0;await waitRuntime({root,mode:"isolated_candidate",transport:async(url,o)=>{assert.equal(o.method,"GET");if(url===root+"/")return {status:200,json:async()=>({mode:"isolated_candidate",liveWritesEnabled:false,databaseWritesEnabled:false})};if(++retry===1)throw Error("transient");return {status:403,json:async()=>({code:"ISOLATED_WRITES_DISABLED"})};},sleep:async()=>{},report:()=>{}});assert.equal(retry,2);
+await assert.rejects(()=>sequence(async op=>{if(op==="inquiry")throw Error("a".repeat(64));}),/unclassified_failure/);
+console.log("PASS: corrected build pinned; obsolete mutation gates disabled; diagnostic redaction");

@@ -8,7 +8,7 @@ import {DISABLED_ACTIVE,GATE_CHANGES} from "./controlled-activation-release-plan
 import {TARGET,DB,FLAGS,BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
 import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
 import {openControlledBookingStore} from "./controlled-booking-record.mjs";
-const sourceCommit="c2b8810f474396f3477dab256bb463070343256c";
+const sourceCommit="ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7";
 const source=process.env.APPROVED_SOURCE_DIR,stage=process.env.STAGING_DIR;
 if(!source||!stage||execFileSync("git",["-C",source,"rev-parse","HEAD"],{encoding:"utf8"}).trim()!==sourceCommit)throw Error("source_mismatch");
 const account=process.env.CLOUDFLARE_ACCOUNT_ID,token=process.env.CLOUDFLARE_API_TOKEN;
@@ -24,7 +24,7 @@ for(const id of [DISABLED_ACTIVE,BASELINE_VERSION]){
  const v=await get(root+"/versions/"+id),b=v.resources?.bindings;
  if(v.id!==id||!Array.isArray(b)||b.filter(x=>x.type==="d1").length!==1||!b.some(x=>x.type==="d1"&&x.name==="ISOLATED_BOOKING_DB"&&x.id===DB)||Object.entries(FLAGS).some(([k,val])=>!b.some(x=>x.name===k&&x.type==="plain_text"&&x.text===val)))throw Error("recovery_mismatch");
 }
-const store=await openControlledBookingStore({account,token,transport:fetch});
+const store=await openControlledBookingStore({account,token,transport:async(url,o)=>{if(o.method==="POST"){const sql=JSON.parse(o.body).sql;if(typeof sql!=="string"||!/^(SELECT|PRAGMA)\b/i.test(sql.trim())||sql.includes(";"))throw Error("read_only_sql_required");}else if(o.method!=="GET")throw Error("read_only_method_required");return fetch(url,o);}});
 await store.readPreparedRecord({approvedQuoteId:APPROVED_QUOTE.quoteId,expectedAudit:APPROVED_QUOTE,guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
 const audit=await store.inspectInquiryAudit();if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)throw Error("inquiry_already_attempted");
 if(await traffic()!==before)throw Error("deployment_changed");

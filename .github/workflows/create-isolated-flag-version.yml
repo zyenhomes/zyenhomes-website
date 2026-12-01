@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: "BUILD_RESTRICTED_ACTIVATION_BUNDLE commit startUTC cutoffUTC, VERIFY_PREPARED_CONTROLLED_INQUIRY, VERIFY_EXISTING_CONTROLLED_QUOTE, PREPARE_ONE_CONTROLLED_BOOKING followed by approved commit SHA and quote ID, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
+        description: "BUILD_CORRECTED_RESTRICTED_BUNDLE commit startUTC cutoffUTC, VERIFY_PREPARED_CONTROLLED_INQUIRY, VERIFY_EXISTING_CONTROLLED_QUOTE, PREPARE_ONE_CONTROLLED_BOOKING followed by approved commit SHA and quote ID, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
         required: true
         type: string
 permissions: {}
@@ -203,8 +203,8 @@ jobs:
           PROOF_BUNDLE_DIR: ${{ runner.temp }}/isolated-provenance-bundle
         run: node scripts/verify-isolated-code-provenance.mjs
   deploy_isolated:
-    # Manual exact commit and candidate authorization, first attempt only.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('DEPLOY_ONE_DISABLED_ISOLATED_VERSION {0} 673b1e7d-f603-4c4f-9564-c9901cc03717', github.sha) }}
+    # Historical operation; no mutation authorized for corrected build.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
@@ -388,7 +388,8 @@ jobs:
           console.log("PASS: inquiry route rejects GET requests");
           JS
   restore_disabled:
-    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'RESTORE_DISABLED_ISOLATED_RUNTIME' }}
+    # Historical operation; no mutation authorized for corrected build.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
@@ -821,7 +822,7 @@ jobs:
           console.log(JSON.stringify(record));
           JS
   build_restricted_activation_bundle:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'BUILD_RESTRICTED_ACTIVATION_BUNDLE ') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'BUILD_CORRECTED_RESTRICTED_BUNDLE ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
@@ -833,7 +834,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c2b8810f474396f3477dab256bb463070343256c
+          ref: ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7
           path: approved-activation-source
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -848,12 +849,14 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
           CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           read -r command commit start cutoff extra <<< "$APPROVAL"
-          test "$command" = BUILD_RESTRICTED_ACTIVATION_BUNDLE
-          test "$commit" = c2b8810f474396f3477dab256bb463070343256c
+          test "$command" = BUILD_CORRECTED_RESTRICTED_BUNDLE
+          test "$commit" = ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7
           test -z "$extra"
+          node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: token format only")'
           ACTIVATION_START="$start" ACTIVATION_CUTOFF="$cutoff" node scripts/stage-controlled-activation-bundle.mjs
       - name: Build exact bundle without credentials or upload
         env:
@@ -880,7 +883,9 @@ jobs:
           const files=readdirSync(dir,{withFileTypes:true});
           if(!files.some(f=>f.name===entry&&f.isFile())||files.some(f=>!f.isFile()||![entry,entry+'.map','README.md'].includes(f.name)))throw Error('unexpected_bundle_modules');
           const bytes=readFileSync(dir+'/'+entry);if(!bytes.length)throw Error('empty_bundle');
-          console.log('PASS: complete single executable module SHA-256 '+createHash('sha256').update(bytes).digest('hex'));
+          const checksum=createHash('sha256').update(bytes).digest('hex');
+          if(checksum==='6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f')throw Error('stale_executable');
+          console.log('PASS: corrected single executable module SHA-256 '+checksum);
           console.log('Fixed window and source: '+JSON.stringify(JSON.parse(readFileSync(manifest,'utf8'))));
           JS
           echo 'PASS: dry run only; no Cloudflare upload or deployment'

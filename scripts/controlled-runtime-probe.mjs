@@ -5,7 +5,7 @@ export async function waitRuntime({root,mode,transport,token,report=console.log,
   let r,j;
   try{r=await transport(root+"/",{method:"GET",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(4000)});j=await r.json();}catch{}
   const live=mode==="controlled_release";
-  if(r?.status===200&&j?.mode===mode&&j.liveWritesEnabled===live&&j.databaseWritesEnabled===live){
+  try{if(r?.status===200&&j?.mode===mode&&j.liveWritesEnabled===live&&j.databaseWritesEnabled===live){
    if(live){
     const q=await transport(root+"/internal/inquiry-auth-check",{method:"GET",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(4000),headers:{Authorization:"Bearer "+token}});
     if(q.status===401)throw Error("worker_authentication_mismatch");
@@ -15,6 +15,7 @@ export async function waitRuntime({root,mode,transport,token,report=console.log,
     if(q.status===403&&(await q.json()).code==="ISOLATED_WRITES_DISABLED"){report("PASS: disabled runtime and route");return;}
    }
   }
+  }catch(e){if(e?.message==="worker_authentication_mismatch")throw e;}
   report("Read-only runtime propagation check "+attempt+"/5 not ready");
   if(attempt<5)await sleep(2000);
  }
