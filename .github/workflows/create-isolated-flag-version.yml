@@ -1276,8 +1276,8 @@ jobs:
       - run: node scripts/validate-v2-executable-wiring.mjs
 
   verify_v2_rate_plan_once:
-    # Closed during ruleset compatibility review; no live request authorized by this patch.
-    if: ${{ false }}
+    # Reapproved one-time read; pinned rulesets and protected claim required before OAuth.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('VERIFY_ONE_V2_RATE_PLAN {0} 6b0ecf1f2d8983b0d82521ed', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: guesty-webhook-activation
