@@ -890,8 +890,8 @@ jobs:
           JS
           echo 'PASS: dry run only; no Cloudflare upload or deployment'
   upload_restricted_activation_version:
-    # Explicit one-time corrected executable upload; never deploy.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION {0} 866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411', github.sha) }}
+    # Corrected version verified in run 46546312178; no further uploads.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
@@ -1022,8 +1022,8 @@ jobs:
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: node scripts/run-controlled-activation-operation.mjs deploy
   restore_restricted_activation:
-    # Disabled following live-test failure; new reviewed artifact required.
-    if: ${{ false }}
+    # Authorized emergency restoration only.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RESTORE_EXACT_DISABLED_WORKER {0} 9f00fe90-596a-4764-858e-76f57c545f73 866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1112,8 +1112,8 @@ jobs:
           node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: GitHub inquiry token format (value not logged)")'
           node scripts/upload-next-controlled-window.mjs
   combined_controlled_inquiry:
-    # Disabled following live-test failure; new reviewed artifact required.
-    if: ${{ false }}
+    # Authorized corrected candidate only.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RUN_ONE_INQUIRY_AND_RESTORE {0} 9f00fe90-596a-4764-858e-76f57c545f73 866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: guesty-webhook-activation
