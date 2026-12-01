@@ -25,8 +25,13 @@ for(const [opts,n] of [[{authStatus:429},1],[{createStatus:503},2],[{failAt:2},2
 const changed={...q,rates:{ratePlans:[{ratePlan:{_id:"default-rateplan-id",money:{currency:"CAD",invoiceItems:[{amount:1661.41}]}}}]}};
 x=setup({retrieval:changed});await assert.rejects(x.run,{message:"comparison_mismatch_totalCents"});assert.equal(x.calls.length,3);
 x=setup({creation:changed,retrieval:changed});assert.equal((await x.run()).previousPriceMatches,false);
-assert.match(readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8"),/compare_new_guesty_quote_once:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
-console.log("PASS: prepared disabled comparison, exact three requests, same token, no retry, strict identity and price checks");
+const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
+const job=workflow.slice(workflow.indexOf("  compare_new_guesty_quote_once:"));
+assert.ok(job.includes("if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('COMPARE_ONE_NEW_GUESTY_QUOTE {0}', github.sha) }}"));
+assert.ok(job.includes("contents: write"));
+assert.ok(job.includes("claimTransport:fetch"));
+assert.match(workflow,/authenticate_read_existing_quote_once:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
+console.log("PASS: protected authorized comparison, exact three requests, same token, no retry, strict identity and price checks");
 
 // Simulate GitHub atomic create-if-absent across distinct workflow sessions and commits.
 let consumed=false,attempts=0;
