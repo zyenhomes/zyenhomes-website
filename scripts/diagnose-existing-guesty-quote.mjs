@@ -1,5 +1,5 @@
 // Standalone read-only quote diagnostic. Never requests or refreshes an OAuth token.
-import {retrieveControlledQuote,quoteReadUrl,QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
+import {retrieveControlledQuote,quoteReadUrl,QUOTE_FAILURES,inspectRetrievedQuote} from "../cloudflare/guesty-controlled-quote-read.js";
 import {APPROVED_QUOTE as expected} from "./controlled-booking-identity.mjs";
 import {TEST_BOOKING,validateControlledQuote} from "./controlled-guesty-quote.mjs";
 // Accept only explicitly provisioned Open API tokens, never Booking Engine cache or client credentials.
@@ -18,7 +18,7 @@ export function selectExistingOpenApiToken(env,now=Date.now()){
 export function authorizeDiagnostic(env,head,now=Date.now()){
  if(!/^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!=="READ_ONE_EXISTING_GUESTY_QUOTE "+head+" "+expected.quoteId||!Number.isFinite(now)||now>=Date.parse(expected.expiresAt))throw Error("diagnostic_approval_or_quote_expired");
 }
-export async function diagnoseExistingQuote({token,tokenExpiresAt,transport,clock=Date.now}={}){
+export async function diagnoseExistingQuote({token,tokenExpiresAt,transport,clock=Date.now,report=console.log}={}){
  const now=clock(),expiry=Date.parse(tokenExpiresAt);
  if(!Number.isFinite(now)||now>=Date.parse(expected.expiresAt))throw Error("diagnostic_quote_expired");
  // Existing operator-provided token only. No fallback to credentials, no refresh, no token persistence.
@@ -32,7 +32,7 @@ export async function diagnoseExistingQuote({token,tokenExpiresAt,transport,cloc
   return transport(url,options);
  };
  let quote;
- try{quote=await retrieveControlledQuote({id:expected.quoteId,account:TEST_BOOKING.accountId,getToken:async()=>token,transport:checkedTransport,clock});}
+ try{quote=await retrieveControlledQuote({id:expected.quoteId,account:TEST_BOOKING.accountId,getToken:async()=>token,transport:checkedTransport,clock,onDiagnostic:(raw,context)=>report(JSON.stringify(inspectRetrievedQuote(raw,{...context,expected})))});}
  catch(e){throw Error(QUOTE_FAILURES.includes(e?.message)?e.message:"diagnostic_read_failed");}
  const q=validateControlledQuote(quote,clock());
  for(const k of ["quoteId","ratePlanId","currency","totalCents","expiresAt"])if(q[k]!==expected[k])throw Error("diagnostic_exact_quote_mismatch:"+k);

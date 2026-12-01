@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {quoteReadUrl,authFailure,retrieveControlledQuote,parseRetrievedQuote} from "../cloudflare/guesty-controlled-quote-read.js";
+import {quoteReadUrl,authFailure,retrieveControlledQuote,parseRetrievedQuote,inspectRetrievedQuote} from "../cloudflare/guesty-controlled-quote-read.js";
 import {APPROVED_QUOTE as a} from "./controlled-booking-identity.mjs";
 import {TEST_BOOKING as b} from "./controlled-guesty-quote.mjs";
 const now=Date.parse(a.expiresAt)-600000;
@@ -25,3 +25,11 @@ for(const [raw,code] of [[missingStatus,"missing"],[{...q,status:"expired"},"exp
  calls=0;await assert.rejects(()=>retrieveControlledQuote({...input,transport:async()=>{calls++;return {ok:true,json:async()=>raw}}}),{message:"quote_read_status_"+code});assert.equal(calls,1);
 }
 console.log("PASS: explicit valid status required; missing, expired, malformed and unknown rejected without raw values");
+
+const report=inspectRetrievedQuote({...q,status:"unknown-private-value"},{id:a.quoteId,account:b.accountId,now,expected:a});
+assert.equal(report.status,"quote_read_status_unknown");assert.equal(report.expectedTotalMatches,true);assert.equal(report.writeAuthorized,false);assert.ok(!JSON.stringify(report).includes("unknown-private-value"));assert.ok(!JSON.stringify(report).includes(a.quoteId));
+const multiple=inspectRetrievedQuote({...q,status:null,guestsCount:7,checkInDateLocalized:"wrong"},{id:a.quoteId,account:b.accountId,now,expected:a});assert.equal(multiple.checks.guests,false);assert.equal(multiple.checks.checkIn,false);assert.equal(multiple.writeAuthorized,false);
+assert.equal(inspectRetrievedQuote(null).shapeValid,false);
+assert.throws(()=>parseRetrievedQuote({...q,createdAt:a.expiresAt},{id:a.quoteId,account:b.accountId,now}),{message:"quote_read_expiry_invalid"});
+let observed;await assert.rejects(()=>retrieveControlledQuote({...input,onDiagnostic:(raw,ctx)=>{observed=inspectRetrievedQuote(raw,{...ctx,expected:a})},transport:async()=>({ok:true,json:async()=>({...q,status:"expired"})})}),{message:"quote_read_status_expired"});assert.equal(observed.expectedTotalMatches,true);assert.equal(observed.writeAuthorized,false);
+console.log("PASS: consolidated sanitized diagnostic never authorizes writes");

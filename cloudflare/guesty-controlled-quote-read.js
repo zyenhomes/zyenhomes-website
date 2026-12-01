@@ -23,22 +23,35 @@ export function quoteStatusFailure(q){
  if(q.status==="expired")return "quote_read_status_expired";
  return q.status==="valid"?null:"quote_read_status_unknown";
 }
+// Diagnostic-only inspection of every independent field; never grants write authorization.
+export function inspectRetrievedQuote(raw,{id,account,now=Date.now(),expected}={}){
+ const q=raw?.results??raw;
+ if(!q||typeof q!=="object"||Array.isArray(q))return Object.freeze({shapeValid:false,writeAuthorized:false});
+ const status=quoteStatusFailure(q)??"valid";
+ const checks={id:q._id===id,account:!!account&&q.accountId===account,listing:q.unitTypeId===TEST_BOOKING.listingId,checkIn:q.checkInDateLocalized===TEST_BOOKING.checkIn,checkOut:q.checkOutDateLocalized===TEST_BOOKING.checkOut,guests:q.guestsCount===TEST_BOOKING.guests,createdAt:Number.isFinite(now)&&Date.parse(q.createdAt)<=now,expiresAt:Number.isFinite(now)&&Date.parse(q.expiresAt)>now&&Date.parse(q.expiresAt)>Date.parse(q.createdAt)};
+ // A synthetic copy may test financial shape independently of status, but cannot authorize execution.
+ let financial=null;
+ try{financial=validateControlledQuote({...q,status:"valid"},now);}catch{}
+ return Object.freeze({shapeValid:true,status,checks:Object.freeze(checks),financialValidated:financial!==null,expectedRatePlanMatches:!!financial&&financial.ratePlanId===expected?.ratePlanId,expectedCurrencyMatches:!!financial&&financial.currency===expected?.currency,expectedTotalMatches:!!financial&&financial.totalCents===expected?.totalCents,expectedExpiryMatches:!!financial&&financial.expiresAt===expected?.expiresAt,writeAuthorized:false});
+}
 export function parseRetrievedQuote(raw,{id,account,now=Date.now()}={}){
  const q=raw?.results??raw;
  if(!q||typeof q!=="object"||Array.isArray(q))throw Error("quote_read_shape_invalid");
  // Guesty documents these exact top-level fields; do not infer missing values from the request.
  for(const [field,matched] of Object.entries({id:q._id===id,account:!!account&&q.accountId===account,listing:q.unitTypeId===TEST_BOOKING.listingId,check_in:q.checkInDateLocalized===TEST_BOOKING.checkIn,check_out:q.checkOutDateLocalized===TEST_BOOKING.checkOut,guests:q.guestsCount===TEST_BOOKING.guests}))if(!matched)throw Error("quote_read_identity_"+field+"_invalid");
  const statusFailure=quoteStatusFailure(q);if(statusFailure)throw Error(statusFailure);
- if(!Number.isFinite(now)||!(Date.parse(q.createdAt)<=now)||!(Date.parse(q.expiresAt)>now))throw Error("quote_read_expiry_invalid");
+ if(!Number.isFinite(now)||!(Date.parse(q.createdAt)<=now)||!(Date.parse(q.expiresAt)>now)||!(Date.parse(q.expiresAt)>Date.parse(q.createdAt)))throw Error("quote_read_expiry_invalid");
  try{validateControlledQuote(q,now);}catch(e){throw Error(e?.message==="quote_identity_mismatch"?"quote_read_identity_invalid":"quote_read_invoice_invalid");}
  return q;
 }
-export async function retrieveControlledQuote({id,account,getToken,transport,clock=Date.now}){
+export async function retrieveControlledQuote({id,account,getToken,transport,clock=Date.now,onDiagnostic}){
  const url=quoteReadUrl(id);
  const token=await getToken();
  if(typeof token!=="string"||!token.trim())throw Error("quote_auth_response_invalid");
  let response;try{response=await transport(url,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,Accept:"application/json"}});}catch{throw Error("quote_read_transport");}
  if(!response?.ok)throw Error(quoteHttpFailure(response?.status));
  let raw;try{raw=await response.json();}catch{throw Error("quote_read_json_invalid");}
- return parseRetrievedQuote(raw,{id,account,now:clock()});
+ const now=clock();
+ if(typeof onDiagnostic==="function")onDiagnostic(raw,{id,account,now});
+ return parseRetrievedQuote(raw,{id,account,now});
 }
