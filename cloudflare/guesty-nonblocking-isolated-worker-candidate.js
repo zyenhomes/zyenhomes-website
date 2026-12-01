@@ -16,7 +16,7 @@ export default {
  if(request.method==="GET"&&url.pathname==="/"){
  return new Response(JSON.stringify({status:"running",mode:"isolated_candidate",liveWritesEnabled:false,databaseWritesEnabled:false}),{headers});
  }
- if(url.pathname==="/internal/inquiry-test"&&request.method==="POST"){
+ if((url.pathname==="/internal/inquiry-test"&&request.method==="POST")||(url.pathname==="/internal/inquiry-auth-check"&&request.method==="GET"&&LIVE_EXECUTION_ENABLED)){
  return handleAuthenticatedInquiryTest(request,env,{entryEnabled:LIVE_EXECUTION_ENABLED});
  }
  return new Response(JSON.stringify({success:false,code:"ISOLATED_WRITES_DISABLED"}),{status:403,headers});

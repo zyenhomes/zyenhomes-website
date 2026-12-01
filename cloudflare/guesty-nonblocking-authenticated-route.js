@@ -7,7 +7,8 @@ import {assertActivationWindow,restrictControlledTransport} from "./guesty-nonbl
 export const LIVE_EXECUTION_ENABLED=false;
 export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=false}={}){
  const reply=(code,status)=>Response.json({success:false,code},{status,headers:{"Cache-Control":"no-store"}});
- if(request.method!=="POST")return reply("METHOD_NOT_ALLOWED",405);
+ const probe=request.method==="GET"&&new URL(request.url).pathname==="/internal/inquiry-auth-check";
+ if(request.method!=="POST"&&!probe)return reply("METHOD_NOT_ALLOWED",405);
  if(env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")return reply("LIVE_TEST_DISABLED",403);
  const expected=env.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN;
  const supplied=request.headers.get("Authorization")??"";
@@ -19,6 +20,7 @@ export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=f
  let diff=0;for(let i=0;i<aa.length;i++)diff|=aa[i]^bb[i];
  if(diff!==0)return reply("NOT_AUTHORIZED",401);
  if(!LIVE_EXECUTION_ENABLED||!entryEnabled)return reply("LIVE_EXECUTION_DISABLED",403);
+ if(probe){try{assertControlledEnvironment(env);const now=Date.now(),start=Date.parse(env.GUESTY_CONTROLLED_EXECUTION_START),end=Date.parse(env.GUESTY_CONTROLLED_EXECUTION_DEADLINE);if(!(start<=now&&now<end&&end-start<=900000))throw Error("window");return Response.json({authenticated:true,mode:"controlled_release",writeAuthorized:false},{headers:{"Cache-Control":"no-store"}});}catch{return reply("CONTROLLED_APPROVAL_REJECTED",403);}}
  let approval;
  try{assertControlledEnvironment(env);approval=await parseControlledApprovalRequest(request,env);assertActivationWindow(env,approval);}
  catch{return reply("CONTROLLED_APPROVAL_REJECTED",403);}

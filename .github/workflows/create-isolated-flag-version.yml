@@ -1014,8 +1014,8 @@ jobs:
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: node scripts/run-controlled-activation-operation.mjs deploy
   restore_restricted_activation:
-    # Explicitly approved emergency restoration of disabled isolated Worker only.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RESTORE_EXACT_DISABLED_WORKER {0} d01aa5a2-3749-4485-a7a8-787b0da152dd 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
+    # Disabled following live-test failure; new reviewed artifact required.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1104,8 +1104,8 @@ jobs:
           node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: GitHub inquiry token format (value not logged)")'
           node scripts/upload-next-controlled-window.mjs
   combined_controlled_inquiry:
-    # Explicitly approved combined execution for the exact verified candidate only.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RUN_ONE_INQUIRY_AND_RESTORE {0} d01aa5a2-3749-4485-a7a8-787b0da152dd 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f', github.sha) }}
+    # Disabled following live-test failure; new reviewed artifact required.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: guesty-webhook-activation

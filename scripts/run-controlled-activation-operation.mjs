@@ -9,6 +9,7 @@ import {readMetadata} from "./controlled-activation-metadata.mjs";
 import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
 import {openControlledBookingStore} from "./controlled-booking-record.mjs";
 import {buildControlledApproval,invokeControlledInquiry} from "./controlled-inquiry-invocation.mjs";
+import {waitRuntime} from "./controlled-runtime-probe.mjs";
 const RESTORE_SHA="41709ac99d346c2b02c04c2ade3a06858cd43a35a11fea40815e867ced41789c";
 const rootUrl="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev";
 export function authorizeOperation(env,head,operation,now=Date.now()){
@@ -36,12 +37,7 @@ export async function runOperation({operation,env,head,account,token,guest,trans
  if(!latest?.id||latest.versions?.length!==1||latest.versions[0].percentage!==100)throw Error("unexpected_traffic");
  return {id:latest.id,version:latest.versions[0].version_id};
  }
- async function smokeDisabled(){
- const r=await transport(rootUrl+"/",{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000)});
- const j=await r.json();if(r.status!==200||j.mode!=="isolated_candidate"||j.liveWritesEnabled!==false||j.databaseWritesEnabled!==false)throw Error("disabled_runtime_not_verified");
- const q=await transport(rootUrl+"/internal/inquiry-test",{method:"GET",redirect:"error",signal:AbortSignal.timeout(10000)});
- if(q.status!==403||(await q.json()).code!=="ISOLATED_WRITES_DISABLED")throw Error("disabled_route_not_verified");
- }
+ async function smokeDisabled(){await waitRuntime({root:rootUrl,mode:"isolated_candidate",transport,report,clock:now});}
  const before=await traffic();
  if(operation==="restore"){
  const plan=restorePlan({active:before.version});
@@ -62,6 +58,7 @@ export async function runOperation({operation,env,head,account,token,guest,trans
  deploymentPlan({now:now(),active:before.version,attemptCount:0});
  await changeTrafficOnce({url:root+"/deployments",token,target:CANDIDATE,transport});
  if((await traffic()).version!==CANDIDATE)throw Error("DEPLOYMENT_NOT_VERIFIED_RESTORE_REQUIRED");
+ await waitRuntime({root:rootUrl,mode:"controlled_release",transport,token:env.CONTROLLED_INQUIRY_TOKEN,report,clock:now,deadline:Date.parse(CUTOFF)-240000});
  report("PASS: exact restricted version at 100%; separate inquiry approval required");return;
  }
  // Only read-only D1 checks before the single authenticated Worker invocation.
@@ -70,6 +67,8 @@ export async function runOperation({operation,env,head,account,token,guest,trans
  const audit=await store.inspectInquiryAudit();if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)throw Error("inquiry_already_attempted");
  authorizeOperation(env,head,operation,now());
  if(JSON.stringify(await traffic())!==JSON.stringify(before))throw Error("traffic_changed");
+ await waitRuntime({root:rootUrl,mode:"controlled_release",transport,token:env.CONTROLLED_INQUIRY_TOKEN,report,clock:now,deadline:Date.parse(CUTOFF)-120000});
+ authorizeOperation(env,head,operation,now());
  const approval=buildControlledApproval({record,expectedQuoteId:APPROVED_QUOTE.quoteId,expectedRatePlanId:APPROVED_QUOTE.ratePlanId,expectedTotalCents:APPROVED_QUOTE.totalCents,guest,runId:env.GITHUB_RUN_ID,deadline:CUTOFF,now:now()});
  const result=await invokeControlledInquiry({approval,token:env.CONTROLLED_INQUIRY_TOKEN,transport,deadline:CUTOFF,now});
  report("PASS: controlled inquiry returned reconciled manual review; restore disabled Worker next");return result;

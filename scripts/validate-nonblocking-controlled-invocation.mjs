@@ -88,3 +88,6 @@ assert.throws(()=>buildControlledApproval({...input,deadline:new Date(now+119000
 f=fixture();
 await assert.rejects(()=>verifyControlledDeployment({account,token,candidate:EXISTING_CANDIDATE,transport:f.transport,now}));
 console.log("PASS: existing quote-specific authorization, disabled candidates rejected, minimum execution window");
+
+await assert.rejects(()=>invokeControlledInquiry({approval:a,token,deadline,now:()=>now,transport:async()=>({status:401,json:async()=>({code:"NOT_AUTHORIZED",secret:"never_log"})})}),/do_not_retry:401:NOT_AUTHORIZED/);
+await assert.rejects(()=>invokeControlledInquiry({approval:a,token,deadline,now:()=>now,transport:async()=>({status:403,json:async()=>({reason:"secret-value"})})}),/do_not_retry:403:unclassified/);
