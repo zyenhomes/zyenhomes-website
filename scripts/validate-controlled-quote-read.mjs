@@ -16,5 +16,5 @@ calls=0;await assert.rejects(()=>retrieveControlledQuote({...input,getToken:asyn
 assert.deepEqual(await retrieveControlledQuote({...input,transport:async()=>({ok:true,json:async()=>q})}),q);
 console.log("PASS: exact quote read contract, response validation, auth and HTTP diagnostics; no live calls");
 
-for(const [key,value,field] of [["_id","wrong","id"],["accountId",undefined,"account"],["status",undefined,"status"],["status","expired","status"],["unitTypeId","wrong","listing"],["checkInDateLocalized","wrong","check_in"],["checkOutDateLocalized","wrong","check_out"],["guestsCount","6","guests"]])assert.throws(()=>parseRetrievedQuote({...q,[key]:value},{id:a.quoteId,account:b.accountId,now}),new RegExp("^quote_read_identity_"+field+"_invalid$"));
+for(const [key,value,field] of [["_id","wrong","id"],["accountId",undefined,"account"],["status",undefined,"status"],["status","expired","status"],["unitTypeId","wrong","listing"],["checkInDateLocalized","wrong","check_in"],["checkOutDateLocalized","wrong","check_out"],["guestsCount","6","guests"]])assert.throws(()=>parseRetrievedQuote({...q,[key]:value},{id:a.quoteId,account:b.accountId,now}),{message:"quote_read_identity_"+field+"_invalid"});
 console.log("PASS: field-specific diagnostics without raw values or relaxed validation");
