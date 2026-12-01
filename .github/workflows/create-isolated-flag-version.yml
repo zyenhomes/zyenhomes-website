@@ -1318,13 +1318,13 @@ jobs:
       - run: node scripts/validate-v2-release-infrastructure.mjs
 
   upload_one_v2_pinned_version:
-    # Disabled; separate upload authorization required.
-    if: ${{ false }}
+    # One approved registration-only version upload; no deployment.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('UPLOAD_ONE_V2_VERSION {0} registration 2026-12-02T01:00:00.000Z 2026-12-02T01:15:00.000Z 701756d137ed1f55a69ba92bf66c02b9c9a8ed29714b815faec95809df0595f2', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
     permissions:
-      contents: read
+      contents: write
     concurrency:
       group: zyenhomes-nonblocking-isolated-deployment
       cancel-in-progress: false
@@ -1350,7 +1350,7 @@ jobs:
           test "$command" = UPLOAD_ONE_V2_VERSION
           test "$head" = "$GITHUB_SHA"
           test -z "$extra"
-          case "$mode" in registration|inquiry) ;; *) exit 1 ;; esac
+          test "$mode" = registration
           mkdir "$RUNNER_TEMP/v2-toolchain"
           printf '%s\n' '{"name":"v2-toolchain","version":"1.0.0","private":true}' > "$RUNNER_TEMP/v2-toolchain/package.json"
           npm install --prefix "$RUNNER_TEMP/v2-toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
@@ -1361,5 +1361,6 @@ jobs:
           APPROVAL: ${{ inputs.confirmation }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           V2_BUILD_DIR: ${{ runner.temp }}/v2-pinned
         run: node scripts/run-v2-pinned-upload.mjs
