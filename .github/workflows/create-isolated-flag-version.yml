@@ -1208,3 +1208,35 @@ jobs:
           import {authenticateAndRead} from "./scripts/authenticate-and-read-existing-quote.mjs";
           console.log(JSON.stringify(await authenticateAndRead({env:process.env,head:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),transport:fetch})));
           JS
+
+  compare_new_guesty_quote_once:
+    # Preparation only. Separate activation requires durable single-use protection.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline comparison safety tests
+        run: node scripts/validate-compare-new-guesty-quote.mjs
+      - name: Compare one newly created quote with retrieval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {makeComparisonSession} from "./scripts/compare-new-guesty-quote.mjs";
+          console.log(JSON.stringify(await makeComparisonSession({env:process.env,head:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),transport:fetch})()));
+          JS
