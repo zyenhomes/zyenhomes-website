@@ -1274,3 +1274,30 @@ jobs:
         with:
           node-version: "22"
       - run: node scripts/validate-v2-executable-wiring.mjs
+
+  verify_v2_rate_plan_once:
+    # Disabled pending separate approval and protection of the dedicated read marker.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-protected-read.mjs
+      - name: Protected rate plan retrieval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: node scripts/run-v2-protected-read.mjs

@@ -53,10 +53,11 @@ export function makeCloudflareV2({account,token,transport,clock=Date.now}){
  // REST array batch format must be verified against real D1 contract before activation.
  // No sequential fallback: if service rejects the array, fail closed.
  function binding({allowBatch=false}={}){
+ if(allowBatch)throw Error("v2_rest_atomicity_unverified");
  const allowedRead=new Set(["SELECT * FROM controlled_quote_attempts WHERE test_key=?","SELECT * FROM booking_requests WHERE request_id=?","SELECT attempt_id FROM guesty_inquiry_sync_attempts WHERE request_id=?"]);
  const issued=new WeakSet();let used=false;
  function prepare(sql){if(!allowedRead.has(sql)&&![INSERT_V2_AUDIT,INSERT_V2_RECORD,ASSERT_ONE].includes(sql))throw Error("v2_sql_denied");const x={sql,params:[],bind(...p){this.params=p;return this},async all(){if(!allowedRead.has(sql))throw Error("v2_single_write_denied");const rows=await request(database+"/query","POST",{sql,params:this.params});if(rows?.length!==1||rows[0].success!==true||!Array.isArray(rows[0].results))throw Error("v2_read_invalid");return rows[0]},async first(){const r=await this.all();if(r.results.length!==1)throw Error("v2_read_count_invalid");return r.results[0]}};issued.add(x);return x;}
- return {prepare,async batch(items){if(!allowBatch||used||items?.length!==4||items.some((x,i)=>!issued.has(x)||x.sql!==[INSERT_V2_AUDIT,ASSERT_ONE,INSERT_V2_RECORD,ASSERT_ONE][i]))throw Error("v2_batch_denied");used=true;return request(database+"/query","POST",items.map(x=>({sql:x.sql,params:x.params})));}};
+ return {prepare,async batch(){throw Error("v2_rest_atomicity_unverified");}};
  }
  async function readback({ratePlanId,guest}){await metadata();const db=binding();return verifyV2Readback({audit:await db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?").bind(V2_KEY).first(),record:await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(V2_REQUEST).first(),attempts:(await db.prepare("SELECT attempt_id FROM guesty_inquiry_sync_attempts WHERE request_id=?").bind(V2_REQUEST).all()).results,ratePlanId,guest,now:clock()});}
  async function checkRecovery(id){const v=await request(worker+"/versions/"+id);const b=v.resources?.bindings;if(v.id!==id||!Array.isArray(b)||b.filter(x=>x.type==="d1").length!==1||!b.some(x=>x.name==="ISOLATED_BOOKING_DB"&&x.id===DB)||Object.entries(FLAGS).some(([k,val])=>!b.some(x=>x.name===k&&x.type==="plain_text"&&x.text===val)))throw Error("v2_recovery_invalid");}

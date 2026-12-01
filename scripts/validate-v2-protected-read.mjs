@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {claimV2Read,READ_CLAIM_REF} from "./claim-v2-rate-plan.mjs";
+import {runV2Read} from "./run-v2-protected-read.mjs";
+const head="a".repeat(40),env={GITHUB_REPOSITORY:"zyenhomes/zyenhomes-website",GITHUB_SHA:head,GITHUB_TOKEN:"mock"};
+let consumed=false,posts=0;
+const rule={id:1,target:"tag",enforcement:"active",conditions:{ref_name:{include:[READ_CLAIM_REF],exclude:[]}},bypass_actors:[],rules:[{type:"update"},{type:"deletion"}]};
+const transport=async(url,o)=>{if(o.method==="POST"){posts++;if(consumed)return {status:422};consumed=true;return {status:201,json:async()=>({ref:READ_CLAIM_REF,object:{sha:head,type:"commit"}})}}return {status:200,json:async()=>url.endsWith("/rulesets")?[rule]:rule}};
+const race=await Promise.allSettled([claimV2Read({env,head,transport}),claimV2Read({env,head,transport})]);assert.equal(race.filter(x=>x.status==="fulfilled").length,1);assert.equal(posts,2);
+await assert.rejects(()=>claimV2Read({env,head,transport:async()=>({status:200,json:async()=>[]})}),{message:"v2_claim_tag_unprotected"});
+await assert.rejects(()=>runV2Read({env,head,transport}),{message:"v2_read_disabled"});
+console.log("PASS: protected create-only OAuth marker, concurrent duplicate denial, disabled CLI");

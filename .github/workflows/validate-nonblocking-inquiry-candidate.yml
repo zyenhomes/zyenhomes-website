@@ -58,6 +58,7 @@ jobs:
           node scripts/validate-v2-registration-adapter.mjs
           node scripts/validate-v2-executable-wiring.mjs
           node scripts/validate-v2-concrete-transports.mjs
+          node scripts/validate-v2-protected-read.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs
