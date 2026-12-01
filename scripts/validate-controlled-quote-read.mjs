@@ -16,5 +16,12 @@ calls=0;await assert.rejects(()=>retrieveControlledQuote({...input,getToken:asyn
 assert.deepEqual(await retrieveControlledQuote({...input,transport:async()=>({ok:true,json:async()=>q})}),q);
 console.log("PASS: exact quote read contract, response validation, auth and HTTP diagnostics; no live calls");
 
-for(const [key,value,field] of [["_id","wrong","id"],["accountId",undefined,"account"],["status",undefined,"status"],["status","expired","status"],["unitTypeId","wrong","listing"],["checkInDateLocalized","wrong","check_in"],["checkOutDateLocalized","wrong","check_out"],["guestsCount","6","guests"]])assert.throws(()=>parseRetrievedQuote({...q,[key]:value},{id:a.quoteId,account:b.accountId,now}),{message:"quote_read_identity_"+field+"_invalid"});
+for(const [key,value,field] of [["_id","wrong","id"],["accountId",undefined,"account"],["unitTypeId","wrong","listing"],["checkInDateLocalized","wrong","check_in"],["checkOutDateLocalized","wrong","check_out"],["guestsCount","6","guests"]])assert.throws(()=>parseRetrievedQuote({...q,[key]:value},{id:a.quoteId,account:b.accountId,now}),{message:"quote_read_identity_"+field+"_invalid"});
 console.log("PASS: field-specific diagnostics without raw values or relaxed validation");
+
+const {status:discarded,...missingStatus}=q;
+for(const [raw,code] of [[missingStatus,"missing"],[{...q,status:"expired"},"expired"],[{...q,status:null},"malformed"],[{...q,status:undefined},"malformed"],[{...q,status:0},"malformed"],[{...q,status:{}},"malformed"],[{...q,status:""},"malformed"],[{...q,status:" "},"malformed"],[{...q,status:"VALID"},"unknown"],[{...q,status:"valid "},"unknown"],[{...q,status:"unexpected-sensitive-value"},"unknown"]]){
+ assert.throws(()=>parseRetrievedQuote(raw,{id:a.quoteId,account:b.accountId,now}),{message:"quote_read_status_"+code});
+ calls=0;await assert.rejects(()=>retrieveControlledQuote({...input,transport:async()=>{calls++;return {ok:true,json:async()=>raw}}}),{message:"quote_read_status_"+code});assert.equal(calls,1);
+}
+console.log("PASS: explicit valid status required; missing, expired, malformed and unknown rejected without raw values");

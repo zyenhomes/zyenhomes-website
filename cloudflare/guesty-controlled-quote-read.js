@@ -1,7 +1,7 @@
 // Exact read contract and finite diagnostic vocabulary. No implicit network or token issuance.
 import {TEST_BOOKING,validateControlledQuote} from "../scripts/controlled-guesty-quote.mjs";
 export const QUOTE_QUERY="?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false";
-export const QUOTE_FAILURES=Object.freeze(["quote_auth_disabled","quote_auth_missing_credentials","quote_auth_transport","quote_auth_rejected","quote_auth_401","quote_auth_403","quote_auth_429","quote_auth_5xx","quote_auth_response_invalid","quote_read_transport","quote_read_400","quote_read_401","quote_read_403","quote_read_404","quote_read_410","quote_read_429","quote_read_5xx","quote_read_http_other","quote_read_json_invalid","quote_read_shape_invalid","quote_read_identity_invalid","quote_read_identity_id_invalid","quote_read_identity_account_invalid","quote_read_identity_status_invalid","quote_read_identity_listing_invalid","quote_read_identity_check_in_invalid","quote_read_identity_check_out_invalid","quote_read_identity_guests_invalid","quote_read_expiry_invalid","quote_read_invoice_invalid"]);
+export const QUOTE_FAILURES=Object.freeze(["quote_auth_disabled","quote_auth_missing_credentials","quote_auth_transport","quote_auth_rejected","quote_auth_401","quote_auth_403","quote_auth_429","quote_auth_5xx","quote_auth_response_invalid","quote_read_transport","quote_read_400","quote_read_401","quote_read_403","quote_read_404","quote_read_410","quote_read_429","quote_read_5xx","quote_read_http_other","quote_read_json_invalid","quote_read_shape_invalid","quote_read_identity_invalid","quote_read_identity_id_invalid","quote_read_identity_account_invalid","quote_read_identity_status_invalid","quote_read_status_missing","quote_read_status_expired","quote_read_status_malformed","quote_read_status_unknown","quote_read_identity_listing_invalid","quote_read_identity_check_in_invalid","quote_read_identity_check_out_invalid","quote_read_identity_guests_invalid","quote_read_expiry_invalid","quote_read_invoice_invalid"]);
 export function quoteReadUrl(id){if(!/^[a-f0-9]{24}$/i.test(id??""))throw Error("quote_read_identity_invalid");return "https://open-api.guesty.com/v1/quotes/"+id+QUOTE_QUERY;}
 export function authFailure(result){
  const reason=result?.reason,status=result?.status;
@@ -16,11 +16,19 @@ export function authFailure(result){
  return "quote_auth_response_invalid";
 }
 export function quoteHttpFailure(status){return [400,401,403,404,410,429].includes(status)?"quote_read_"+status:Number.isInteger(status)&&status>=500&&status<=599?"quote_read_5xx":"quote_read_http_other";}
+// Only finite classifications; never log the provider's actual value.
+export function quoteStatusFailure(q){
+ if(!Object.hasOwn(q,"status"))return "quote_read_status_missing";
+ if(typeof q.status!=="string"||!q.status.trim())return "quote_read_status_malformed";
+ if(q.status==="expired")return "quote_read_status_expired";
+ return q.status==="valid"?null:"quote_read_status_unknown";
+}
 export function parseRetrievedQuote(raw,{id,account,now=Date.now()}={}){
  const q=raw?.results??raw;
  if(!q||typeof q!=="object"||Array.isArray(q))throw Error("quote_read_shape_invalid");
  // Guesty documents these exact top-level fields; do not infer missing values from the request.
- for(const [field,matched] of Object.entries({id:q._id===id,account:!!account&&q.accountId===account,status:q.status==="valid",listing:q.unitTypeId===TEST_BOOKING.listingId,check_in:q.checkInDateLocalized===TEST_BOOKING.checkIn,check_out:q.checkOutDateLocalized===TEST_BOOKING.checkOut,guests:q.guestsCount===TEST_BOOKING.guests}))if(!matched)throw Error("quote_read_identity_"+field+"_invalid");
+ for(const [field,matched] of Object.entries({id:q._id===id,account:!!account&&q.accountId===account,listing:q.unitTypeId===TEST_BOOKING.listingId,check_in:q.checkInDateLocalized===TEST_BOOKING.checkIn,check_out:q.checkOutDateLocalized===TEST_BOOKING.checkOut,guests:q.guestsCount===TEST_BOOKING.guests}))if(!matched)throw Error("quote_read_identity_"+field+"_invalid");
+ const statusFailure=quoteStatusFailure(q);if(statusFailure)throw Error(statusFailure);
  if(!Number.isFinite(now)||!(Date.parse(q.createdAt)<=now)||!(Date.parse(q.expiresAt)>now))throw Error("quote_read_expiry_invalid");
  try{validateControlledQuote(q,now);}catch(e){throw Error(e?.message==="quote_identity_mismatch"?"quote_read_identity_invalid":"quote_read_invoice_invalid");}
  return q;
