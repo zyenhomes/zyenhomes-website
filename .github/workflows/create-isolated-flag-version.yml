@@ -1276,8 +1276,8 @@ jobs:
       - run: node scripts/validate-v2-executable-wiring.mjs
 
   verify_v2_rate_plan_once:
-    # Disabled pending separate approval and protection of the dedicated read marker.
-    if: ${{ false }}
+    # Explicitly approved one-time rate plan read; protected marker required before OAuth.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('VERIFY_ONE_V2_RATE_PLAN {0} 6b0ecf1f2d8983b0d82521ed', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: guesty-webhook-activation
