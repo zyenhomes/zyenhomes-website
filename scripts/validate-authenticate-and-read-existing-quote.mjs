@@ -14,4 +14,6 @@ assert.throws(()=>authorizeFreshDiagnostic(env,head,Date.parse(a.expiresAt)));
 console.log("PASS: one OAuth request, one GET, no retry, exact quote, expired or unauthorized runs blocked");
 
 const {readFileSync}=await import("node:fs");
-assert.match(readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8"),/authenticate_read_existing_quote_once:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
+const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
+assert.ok(workflow.includes("AUTH_ONCE_READ_EXISTING_QUOTE {0} "+a.quoteId));
+for(const job of ["combined_controlled_inquiry","upload_restricted_activation_version","upload_next_window","execute_controlled_inquiry"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
