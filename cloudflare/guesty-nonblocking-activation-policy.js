@@ -1,3 +1,4 @@
+import {V2_ID,isV2Approval} from "../scripts/v2-inquiry-identity.mjs";
 // Controlled activation policy. No default network, CLI, upload or deployment.
 // The authenticated route's existing hard gates remain false.
 import {APPROVED_QUOTE} from "../scripts/controlled-booking-identity.mjs";
@@ -6,20 +7,23 @@ import {assertInquiryOnly} from "./guesty-nonblocking-contract.js";
 import {quoteReadUrl} from "./guesty-controlled-quote-read.js";
 export const MAX_ACTIVATION_MS=900000;
 const origin="https://open-api.guesty.com";
-const quoteUrl=quoteReadUrl(APPROVED_QUOTE.quoteId);
+
 const submitUrl=origin+"/v1/reservations-v3/quote";
 const tokenUrl=origin+"/oauth2/token";
 export function assertActivationWindow(env,approval,now=Date.now()){
  assertControlledEnvironment(env);
  assertControlledApproval(approval,now);
+ const v2=isV2Approval(approval);
+ const expected=v2?{...V2_ID,ratePlanId:env.GUESTY_CONTROLLED_V2_RATE_PLAN_ID}:APPROVED_QUOTE;
+ if(v2&&(env.GUESTY_CONTROLLED_V2_QUOTE_ID!==V2_ID.quoteId||!expected.ratePlanId))throw Error("v2_release_not_pinned");
  const start=Date.parse(env.GUESTY_CONTROLLED_EXECUTION_START);
  const end=Date.parse(env.GUESTY_CONTROLLED_EXECUTION_DEADLINE);
  if(!Number.isFinite(start)||!Number.isFinite(end)||start>now||now>=end||
-    end<=start||end-start>MAX_ACTIVATION_MS||end>Date.parse(APPROVED_QUOTE.expiresAt)||
+    end<=start||end-start>MAX_ACTIVATION_MS||end>Date.parse(expected.expiresAt)||
     Date.parse(approval.issuedAt)<start||Date.parse(approval.expiresAt)>end||
-    approval.quoteId!==APPROVED_QUOTE.quoteId||approval.ratePlanId!==APPROVED_QUOTE.ratePlanId||
-    approval.currency!==APPROVED_QUOTE.currency||approval.totalCents!==APPROVED_QUOTE.totalCents||
-    approval.quoteExpiresAt!==APPROVED_QUOTE.expiresAt)
+    approval.quoteId!==expected.quoteId||approval.ratePlanId!==expected.ratePlanId||
+    approval.currency!==expected.currency||approval.totalCents!==expected.totalCents||
+    approval.quoteExpiresAt!==expected.expiresAt)
    throw Error("activation_window_or_quote_mismatch");
  return Math.min(end,Date.parse(approval.expiresAt));
 }
@@ -37,7 +41,7 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
        form.get("scope")!=="open-api"||form.get("client_id")!==env.GUESTY_OPEN_API_CLIENT_ID||
        form.get("client_secret")!==env.GUESTY_OPEN_API_CLIENT_SECRET)throw Error("controlled_transport_denied");
      tokenSent=true;
-   }else if(url===quoteUrl&&options.method==="GET"&&tokenSent&&!quoteRead&&!submitted&&options.body===undefined){
+   }else if(url===quoteReadUrl(approval.quoteId)&&options.method==="GET"&&tokenSent&&!quoteRead&&!submitted&&options.body===undefined){
      quoteRead=true;
    }else if(url===submitUrl&&options.method==="POST"&&tokenSent&&quoteRead&&!submitted){
      const body=JSON.parse(options.body);

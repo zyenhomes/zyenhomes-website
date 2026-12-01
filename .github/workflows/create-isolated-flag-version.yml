@@ -1301,3 +1301,18 @@ jobs:
           GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
           GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
         run: node scripts/run-v2-protected-read.mjs
+
+  prepare_v2_release_infrastructure:
+    # Offline infrastructure only; no upload or deployment authorized.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scripts/validate-v2-release-infrastructure.mjs

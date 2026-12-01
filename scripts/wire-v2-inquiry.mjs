@@ -14,7 +14,7 @@ export function prepareV2Build({releaseInput,secretSource,sources}){
  const old='mode:"isolated_candidate",liveWritesEnabled:false,databaseWritesEnabled:false';
  if(files[entry].split(old).length!==2)throw Error("v2_entry_status_mismatch");
  files[entry]=files[entry].replace(old,'mode:"controlled_release",liveWritesEnabled:LIVE_EXECUTION_ENABLED&&Date.parse(env.GUESTY_CONTROLLED_EXECUTION_START)<=Date.now()&&Date.now()<Date.parse(env.GUESTY_CONTROLLED_EXECUTION_DEADLINE),databaseWritesEnabled:LIVE_EXECUTION_ENABLED&&Date.parse(env.GUESTY_CONTROLLED_EXECUTION_START)<=Date.now()&&Date.now()<Date.parse(env.GUESTY_CONTROLLED_EXECUTION_DEADLINE)');
- const flags=Object.freeze({...plan.flags,GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId});
+ const flags=Object.freeze({...plan.flags,GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId,GUESTY_CONTROLLED_V2_RATE_PLAN_ID:plan.ratePlanId});
  const hashes=Object.fromEntries(Object.entries(files).map(([k,v])=>[k,createHash("sha256").update(v).digest("hex")]));
  return Object.freeze({plan,files:Object.freeze(files),flags,hashes:Object.freeze(hashes),uploadAuthorized:false,deployAuthorized:false});
 }
