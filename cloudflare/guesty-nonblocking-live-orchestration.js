@@ -1,4 +1,5 @@
 // Unwired candidate. No default network transport. Never enable without review.
+import {QUOTE_FAILURES} from "./guesty-controlled-quote-read.js";
 import {LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
 import {assertControlledEnvironment,assertControlledApproval,assertControlledCutoff,verifyControlledProvenance} from "./guesty-nonblocking-controlled-guard.js";
 import {EXECUTION_ENABLED,executeIsolatedInquiry} from "./guesty-nonblocking-execution-candidate.js";
@@ -57,7 +58,7 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
  stage="auth";token=await getToken();
  if(typeof token!=="string"||!token.trim()||typeof transport!=="function")return stop("transport_unavailable");
  if(!(Date.parse(a.expiresAt)>clock()))return stop("approval_expired");
- }catch{return stop(controlled?"preflight_"+stage:"preflight_failed")}
+ }catch(e){return stop(controlled&&stage==="quote_read"&&QUOTE_FAILURES.includes(e?.message)?e.message:controlled?"preflight_"+stage:"preflight_failed")}
  const claim=await executeInquiryClaimWithAudit({db,ids:{requestId:a.requestId,attemptId:a.attemptId,claimToken:a.claimToken},authorization:{approvedForDatabaseClaim:true,approvedRequestId:a.requestId,approvedAttemptId:a.attemptId}});
  if(!claim.claimed)return stop(claim.reason);
  let result;

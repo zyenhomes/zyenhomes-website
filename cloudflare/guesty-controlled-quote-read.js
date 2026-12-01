@@ -1,0 +1,35 @@
+// Exact read contract and finite diagnostic vocabulary. No implicit network or token issuance.
+import {validateControlledQuote} from "../scripts/controlled-guesty-quote.mjs";
+export const QUOTE_QUERY="?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false";
+export const QUOTE_FAILURES=Object.freeze(["quote_auth_disabled","quote_auth_missing_credentials","quote_auth_transport","quote_auth_rejected","quote_auth_401","quote_auth_403","quote_auth_429","quote_auth_5xx","quote_auth_response_invalid","quote_read_transport","quote_read_400","quote_read_401","quote_read_403","quote_read_404","quote_read_410","quote_read_429","quote_read_5xx","quote_read_http_other","quote_read_json_invalid","quote_read_shape_invalid","quote_read_identity_invalid","quote_read_expiry_invalid","quote_read_invoice_invalid"]);
+export function quoteReadUrl(id){if(!/^[a-f0-9]{24}$/i.test(id??""))throw Error("quote_read_identity_invalid");return "https://open-api.guesty.com/v1/quotes/"+id+QUOTE_QUERY;}
+export function authFailure(result){
+ const reason=result?.reason,status=result?.status;
+ if(reason==="disabled")return "quote_auth_disabled";
+ if(reason==="missing_open_api_credentials")return "quote_auth_missing_credentials";
+ if(reason==="transport_error"||reason==="missing_transport")return "quote_auth_transport";
+ if(reason==="authentication_rejected"){
+ if([401,403,429].includes(status))return "quote_auth_"+status;
+ if(Number.isInteger(status)&&status>=500&&status<=599)return "quote_auth_5xx";
+ return "quote_auth_rejected";
+ }
+ return "quote_auth_response_invalid";
+}
+export function quoteHttpFailure(status){return [400,401,403,404,410,429].includes(status)?"quote_read_"+status:Number.isInteger(status)&&status>=500&&status<=599?"quote_read_5xx":"quote_read_http_other";}
+export function parseRetrievedQuote(raw,{id,account,now=Date.now()}={}){
+ const q=raw?.results??raw;
+ if(!q||typeof q!=="object"||Array.isArray(q))throw Error("quote_read_shape_invalid");
+ if(q._id!==id||q.accountId!==account||!account||q.status!=="valid")throw Error("quote_read_identity_invalid");
+ if(!Number.isFinite(now)||!(Date.parse(q.createdAt)<=now)||!(Date.parse(q.expiresAt)>now))throw Error("quote_read_expiry_invalid");
+ try{validateControlledQuote(q,now);}catch(e){throw Error(e?.message==="quote_identity_mismatch"?"quote_read_identity_invalid":"quote_read_invoice_invalid");}
+ return q;
+}
+export async function retrieveControlledQuote({id,account,getToken,transport,clock=Date.now}){
+ const url=quoteReadUrl(id);
+ const token=await getToken();
+ if(typeof token!=="string"||!token.trim())throw Error("quote_auth_response_invalid");
+ let response;try{response=await transport(url,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,Accept:"application/json"}});}catch{throw Error("quote_read_transport");}
+ if(!response?.ok)throw Error(quoteHttpFailure(response?.status));
+ let raw;try{raw=await response.json();}catch{throw Error("quote_read_json_invalid");}
+ return parseRetrievedQuote(raw,{id,account,now:clock()});
+}

@@ -1,4 +1,5 @@
 // Exact verified candidate and explicitly approved combined execution; no automatic inquiry retry.
+import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
 import {execFileSync} from "node:child_process";
 import {pathToFileURL} from "node:url";
 import {CANDIDATE} from "./controlled-activation-deployment.mjs";
@@ -14,6 +15,7 @@ function safeFailure(e){
  const m=e?.message;
  const known=new Set(["activation_not_started","activation_insufficient_time","activation_window_unavailable","controlled_inquiry_token_missing_or_invalid_format","combined_approval_or_window_invalid","explicit_operation_approval_required","worker_authentication_mismatch","runtime_probe_window_exhausted","runtime_propagation_not_verified","controlled_invocation_uncertain_do_not_retry","TRAFFIC_CHANGE_UNCERTAIN_DO_NOT_RETRY_VERIFY_ACTIVE_VERSION","DEPLOYMENT_NOT_VERIFIED_RESTORE_REQUIRED","RESTORE_NOT_VERIFIED","inquiry_already_attempted","traffic_changed"]);
  if(known.has(m))return m;
+ if(typeof m==="string"&&/^controlled_invocation_not_reconciled_do_not_retry:[1-5][0-9]{2}:/.test(m)&&QUOTE_FAILURES.includes(m.split(":")[2])&&m.split(":").length===3)return m;
  if(typeof m==="string"&&/^controlled_invocation_not_reconciled_do_not_retry:[1-5][0-9]{2}:(?:LIVE_TEST_DISABLED|NOT_AUTHORIZED|LIVE_EXECUTION_DISABLED|CONTROLLED_APPROVAL_REJECTED|ISOLATED_RUNTIME_DISABLED|preflight_(?:failed|environment|record_read|provenance|quote_read|quote_validation|payload|auth)|record_mismatch|approved_booking_mismatch|listing_mismatch|approval_expired|transport_unavailable|unclassified)$/.test(m))return m;
  return "unclassified_failure";
 }

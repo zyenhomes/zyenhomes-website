@@ -1,4 +1,5 @@
 // No implicit fetch, no CLI, no deployment or secret mutation.
+import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
 import {DB,TARGET} from "./nonblocking-upload-preflight.mjs";
 import {EXISTING_CANDIDATE} from "./verify-nonblocking-uploaded-version.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
@@ -86,6 +87,6 @@ export async function invokeControlledInquiry({approval,token,transport,deadline
  }catch{throw Error("controlled_invocation_uncertain_do_not_retry");}
  if(response.status!==202||data?.state!=="manual_review"||data.auditRecorded!==true||
     data.reconciled!==true||data.retryAutomatically!==false)
-   {const allowed=new Set(["LIVE_TEST_DISABLED","NOT_AUTHORIZED","LIVE_EXECUTION_DISABLED","CONTROLLED_APPROVAL_REJECTED","ISOLATED_RUNTIME_DISABLED","preflight_failed","preflight_environment","preflight_record_read","preflight_provenance","preflight_quote_read","preflight_quote_validation","preflight_payload","preflight_auth","record_mismatch","approved_booking_mismatch","listing_mismatch","approval_expired","transport_unavailable"]);const code=allowed.has(data?.code)?data.code:allowed.has(data?.reason)?data.reason:"unclassified";throw Error("controlled_invocation_not_reconciled_do_not_retry:"+response.status+":"+code);}
+   {const allowed=new Set([...QUOTE_FAILURES,"LIVE_TEST_DISABLED","NOT_AUTHORIZED","LIVE_EXECUTION_DISABLED","CONTROLLED_APPROVAL_REJECTED","ISOLATED_RUNTIME_DISABLED","preflight_failed","preflight_environment","preflight_record_read","preflight_provenance","preflight_quote_read","preflight_quote_validation","preflight_payload","preflight_auth","record_mismatch","approved_booking_mismatch","listing_mismatch","approval_expired","transport_unavailable"]);const code=allowed.has(data?.code)?data.code:allowed.has(data?.reason)?data.reason:"unclassified";throw Error("controlled_invocation_not_reconciled_do_not_retry:"+response.status+":"+code);}
  return Object.freeze({state:data.state,auditRecorded:true,reconciled:true,retryAutomatically:false});
 }

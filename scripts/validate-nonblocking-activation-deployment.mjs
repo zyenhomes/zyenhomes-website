@@ -17,7 +17,7 @@ const b=[{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB},...Object.entries(FLAGS).m
 verifyRecovery({id:RESTORE,resources:{bindings:b}},RESTORE);
 assert.throws(()=>verifyRecovery({id:RESTORE,resources:{bindings:[...b,{name:"OTHER",type:"d1",id:DB}]}},RESTORE));
 const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
-for(const job of ["deploy_restricted_activation","execute_controlled_inquiry","upload_next_window","upload_restricted_activation_version"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
+for(const job of ["deploy_restricted_activation","execute_controlled_inquiry","upload_next_window","upload_restricted_activation_version","combined_controlled_inquiry","restore_restricted_activation"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
 const head="a".repeat(40),env={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"DEPLOY_ONE_RESTRICTED_ACTIVATION "+head+" "+CANDIDATE+" "+BUILD_SHA};
 assert.doesNotThrow(()=>authorizeOperation(env,head,"deploy",now));
 assert.throws(()=>authorizeOperation(env,head,"deploy",Date.parse(CUTOFF)));
@@ -37,8 +37,7 @@ assert.doesNotThrow(()=>authorizeNextUpload(uploadEnv,head,now-60000));
 assert.throws(()=>authorizeNextUpload(uploadEnv,head,now));
 assert.throws(()=>authorizeNextUpload({...uploadEnv,GITHUB_RUN_ATTEMPT:"2"},head,now-60000));
 assert.throws(()=>authorizeCombined(env,head,now));
-assert.ok(workflow.includes("RUN_ONE_INQUIRY_AND_RESTORE {0} "+CANDIDATE+" "+BUILD_SHA));
-assert.ok(workflow.includes("RESTORE_EXACT_DISABLED_WORKER {0} "+CANDIDATE+" "+BUILD_SHA));
+// Historical execution remains disabled pending review.
 const combinedEnv={...env,APPROVAL:"RUN_ONE_INQUIRY_AND_RESTORE "+head+" "+CANDIDATE+" "+BUILD_SHA,CONTROLLED_INQUIRY_TOKEN:"a".repeat(64)};
 assert.doesNotThrow(()=>authorizeCombined(combinedEnv,head,now));
 assert.throws(()=>authorizeCombined(combinedEnv,head,now-1),/activation_not_started/);

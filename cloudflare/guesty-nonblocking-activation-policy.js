@@ -3,9 +3,10 @@
 import {APPROVED_QUOTE} from "../scripts/controlled-booking-identity.mjs";
 import {assertControlledApproval,assertControlledEnvironment} from "./guesty-nonblocking-controlled-guard.js";
 import {assertInquiryOnly} from "./guesty-nonblocking-contract.js";
+import {quoteReadUrl} from "./guesty-controlled-quote-read.js";
 export const MAX_ACTIVATION_MS=900000;
 const origin="https://open-api.guesty.com";
-const quoteUrl=origin+"/v1/quotes/"+APPROVED_QUOTE.quoteId;
+const quoteUrl=quoteReadUrl(APPROVED_QUOTE.quoteId);
 const submitUrl=origin+"/v1/reservations-v3/quote";
 const tokenUrl=origin+"/oauth2/token";
 export function assertActivationWindow(env,approval,now=Date.now()){
