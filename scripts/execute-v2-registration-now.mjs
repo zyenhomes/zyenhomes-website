@@ -29,7 +29,7 @@ export async function executeImmediate({env,head,transport,clock=Date.now,sleep=
  if(tag.ref!==UPLOAD_CLAIM||tag.object?.sha!==UPLOAD_COMMIT||tag.object?.type!=="commit"||run.head_sha!==UPLOAD_COMMIT||run.conclusion!=="success")throw Error("v2_registration_provenance_unverified");
  await verifyProtectedTag({transport,token:env.GITHUB_TOKEN});
  const account=env.CLOUDFLARE_ACCOUNT_ID,uploadToken=env.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN;
- const cf=makeCloudflareV2({account,token:env.CLOUDFLARE_API_TOKEN,transport,clock});
+ const cf=makeCloudflareV2({account,token:uploadToken,transport,clock});
  if(!uploadToken)throw Error("v2_upload_token_missing");
  const base="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers";
  const get=async url=>{const r=await transport(url,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+uploadToken,Accept:"application/json"}});if(!r.ok)throw Error("v2_metadata_failed");const j=await r.json();if(j.success!==true||!j.result)throw Error("v2_metadata_failed");return j.result};

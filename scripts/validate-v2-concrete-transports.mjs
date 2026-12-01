@@ -13,3 +13,6 @@ assert.equal((await cf.metadata()).uuid,DB);
 const db=cf.binding();assert.throws(()=>db.prepare("DELETE FROM booking_requests"));await assert.rejects(()=>db.prepare(INSERT_V2_AUDIT).all());await assert.rejects(()=>db.batch([]));const before=requests.length;assert.throws(()=>cf.binding({allowBatch:true}),{message:"v2_rest_atomicity_unverified"});assert.equal(requests.length,before);
 await assert.rejects(()=>cf.verifyCandidate({candidate:"wrong",checksum:"x",flags:{}}));
 console.log("PASS: V2 concrete adapter boundaries, protected read preflight and single batch transport");
+
+const rejected=makeCloudflareV2({account:"a".repeat(32),token:"mock",transport:async()=>({ok:false,status:403,json:async()=>({errors:[{code:10000,message:"private message"}]})})});await assert.rejects(()=>rejected.traffic(),{message:"v2_cf_http_failure:deployment_read:403:10000"});
+console.log("PASS: sanitized HTTP error operation and numeric codes only");
