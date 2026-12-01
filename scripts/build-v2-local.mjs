@@ -12,15 +12,20 @@ export function verifyLocalBundle({dir,manifest}){
  const bytes=readFileSync(join(dir,manifest.entry));if(!bytes.length)throw Error("v2_bundle_empty");
  return Object.freeze({...manifest,checksum:sha(bytes),byteLength:bytes.length,uploadAuthorized:false,deployAuthorized:false});
 }
+// Archive only Worker code and its shared scripts, directly to disk; no buffered website assets.
+export function archiveWorkerSources({source,head,stage,archive}){
+ if(!/^[a-f0-9]{40}$/.test(head??"")||execFileSync("git",["-C",source,"rev-parse","HEAD"],{encoding:"utf8"}).trim()!==head)throw Error("v2_archive_source_mismatch");
+ execFileSync("git",["-C",source,"archive","--format=tar","--output="+archive,head,"cloudflare","scripts"],{stdio:["ignore","ignore","inherit"]});
+ execFileSync("tar",["-xf",archive,"-C",stage],{stdio:["ignore","ignore","inherit"]});
+}
 export function buildV2Local({source,work,head,wrangler,mode}){
  // Fixed historical fixture window verifies reproducible code even after quote expiry.
  // It is deliberately not usable for live deployment after that window.
  const now=Date.parse(e.verifiedAt)+1000,start=new Date(now+60000).toISOString(),cutoff=new Date(now+960000).toISOString();
  if(["CLOUDFLARE_API_TOKEN","CLOUDFLARE_API_KEY","CLOUDFLARE_ACCOUNT_ID","GUESTY_OPEN_API_CLIENT_SECRET"].some(k=>process.env[k]))throw Error("v2_build_credentials_present");
  const overlay=join(work,"overlay"),stage=join(work,"source"),bundle=join(work,"bundle");
- mkdirSync(work);mkdirSync(stage);execFileSync("git",["-C",source,"archive",head],{stdio:["ignore", "pipe","inherit"],maxBuffer:128*1024*1024});
- const archive=execFileSync("git",["-C",source,"archive",head],{maxBuffer:128*1024*1024});
- execFileSync("tar",["-x","-C",stage],{input:archive});
+ mkdirSync(work);mkdirSync(stage);
+ archiveWorkerSources({source,head,stage,archive:join(work,"worker-source.tar")});
  const manifest=stageV2({source,out:overlay,head,start,cutoff,mode,now});
  for(const [path,hash] of Object.entries(manifest.hashes)){const file=join(overlay,path.replaceAll("/","__"));if(sha(readFileSync(file))!==hash)throw Error("v2_overlay_hash_invalid");copyFileSync(file,join(stage,path));}
  copyFileSync(join(overlay,"wrangler.v2.toml"),join(stage,"cloudflare","wrangler.v2.toml"));
