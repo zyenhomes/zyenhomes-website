@@ -1,12 +1,13 @@
+import {RATE_PLAN_EVIDENCE} from "./v2-rate-plan-evidence.mjs";
 import assert from "node:assert/strict";
 import {makeRegistrationHandler} from "../cloudflare/guesty-v2-registration-worker.js";
 import {FLAGS} from "./nonblocking-upload-preflight.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 import {assertActivationWindow} from "../cloudflare/guesty-nonblocking-activation-policy.js";
 import {uploadV2Once,runV2Release} from "./run-v2-release.mjs";
-const now=Date.parse(V2_ID.expiresAt)-600000,iso=x=>new Date(x).toISOString(),token="x".repeat(64),env={...FLAGS,GUESTY_V2_REGISTRATION_ENABLED:"true",GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN:token,GUESTY_CONTROLLED_EXECUTION_START:iso(now-1000),GUESTY_CONTROLLED_EXECUTION_DEADLINE:iso(now+300000),GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId,GUESTY_CONTROLLED_V2_RATE_PLAN_ID:"mock-plan",ISOLATED_BOOKING_DB:{}};
-let calls=0;const handler=makeRegistrationHandler({enabled:true,clock:()=>now,register:async()=>{calls++;return {requestId:V2_ID.requestId,quoteId:V2_ID.quoteId,ratePlanId:"mock-plan",readbackVerified:true}}});
-const body={quoteId:V2_ID.quoteId,ratePlanId:"mock-plan",sourceRun:V2_ID.sourceRun,sourceCommit:V2_ID.sourceCommit,tag:{ref:"refs/tags/guesty-quote-comparison-149-20270118-20270120-6-v2-consumed",object:{sha:V2_ID.sourceCommit,type:"commit"}},raw:{},guest:{}};
+const now=Date.parse(V2_ID.expiresAt)-600000,iso=x=>new Date(x).toISOString(),token="x".repeat(64),env={...FLAGS,GUESTY_V2_REGISTRATION_ENABLED:"true",GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN:token,GUESTY_CONTROLLED_EXECUTION_START:iso(now-1000),GUESTY_CONTROLLED_EXECUTION_DEADLINE:iso(now+300000),GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId,GUESTY_CONTROLLED_V2_RATE_PLAN_ID:V2_ID.ratePlanId,ISOLATED_BOOKING_DB:{}};
+let calls=0;const handler=makeRegistrationHandler({enabled:true,clock:()=>now,register:async()=>{calls++;return {requestId:V2_ID.requestId,quoteId:V2_ID.quoteId,ratePlanId:V2_ID.ratePlanId,readbackVerified:true}}});
+const body={quoteId:V2_ID.quoteId,ratePlanId:V2_ID.ratePlanId,sourceRun:V2_ID.sourceRun,sourceCommit:V2_ID.sourceCommit,tag:{ref:"refs/tags/guesty-quote-comparison-149-20270118-20270120-6-v2-consumed",object:{sha:V2_ID.sourceCommit,type:"commit"}},evidence:RATE_PLAN_EVIDENCE,guest:{}};
 const req=(p=body,path="/internal/v2-register",auth=token)=>new Request("https://example.com"+path,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+auth},body:JSON.stringify(p)});
 assert.equal((await makeRegistrationHandler()(req(),env)).status,403);assert.equal((await handler(req(body,"/internal/inquiry-test"),env)).status,403);assert.equal((await handler(req(body,undefined,"bad"),env)).status,401);assert.equal((await handler(req({...body,ratePlanId:"wrong"}),env)).status,403);assert.equal(calls,0);assert.equal((await handler(req(),env)).status,200);assert.equal(calls,1);
 await assert.rejects(()=>uploadV2Once({}),{message:"v2_release_disabled"});await assert.rejects(()=>runV2Release({}),{message:"v2_release_disabled"});

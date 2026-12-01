@@ -3,7 +3,7 @@ import {execFileSync} from "node:child_process";
 import {pathToFileURL} from "node:url";
 import {makeV2ReadSession} from "./v2-concrete-transports.mjs";
 import {claimV2Read} from "./claim-v2-rate-plan.mjs";
-export const V2_READ_ENABLED=true;
+export const V2_READ_ENABLED=false;
 export async function runV2Read({env,head,transport,clock=Date.now}){
  if(!V2_READ_ENABLED)throw Error("v2_read_disabled");
  const {verified}=await makeV2ReadSession({env,head,transport,githubTransport:transport,clock,claim:()=>claimV2Read({env,head,transport})})();

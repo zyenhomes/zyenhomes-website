@@ -8,7 +8,7 @@ const rule={id:RULESET_PINS.ratePlan.id,source:"zyenhomes/zyenhomes-website",sou
 const transport=async(url,o)=>{if(o.method==="POST"){posts++;if(consumed)return {status:422};consumed=true;return {status:201,json:async()=>({ref:READ_CLAIM_REF,object:{sha:head,type:"commit"}})}}return {status:200,json:async()=>url.endsWith("/rulesets")?[rule]:rule}};
 const race=await Promise.allSettled([claimV2Read({env,head,transport}),claimV2Read({env,head,transport})]);assert.equal(race.filter(x=>x.status==="fulfilled").length,1);assert.equal(posts,2);
 await assert.rejects(()=>claimV2Read({env,head,transport:async()=>({status:200,json:async()=>[]})}),{message:"v2_ruleset_id_invalid"});
-await assert.rejects(()=>runV2Read({env,head,transport}),{message:"v2_read_not_authorized"});
+await assert.rejects(()=>runV2Read({env,head,transport}),{message:"v2_read_disabled"});
 console.log("PASS: protected create-only OAuth marker, concurrent duplicate denial, commit-specific CLI authorization");
 
 const {bypass_actors:ignored,...restricted}=rule;
