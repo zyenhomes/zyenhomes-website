@@ -1,0 +1,71 @@
+// Concrete transport adapters, invoked only by separately authorized orchestration.
+// No implicit fetch; never retry a mutation. No production endpoint.
+import {createHash} from "node:crypto";
+import {DB,TARGET,BASELINE_VERSION,FLAGS} from "./nonblocking-upload-preflight.mjs";
+import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
+import {SECRET_SOURCE,verifySecretSource} from "./controlled-activation-artifact.mjs";
+import {V2_ID} from "./v2-inquiry-identity.mjs";
+import {COMPARISON_EVIDENCE as e,INSERT_V2_AUDIT,INSERT_V2_RECORD,V2_KEY,V2_REQUEST} from "./prepare-v2-quote-registration.mjs";
+import {ASSERT_ONE} from "./v2-registration-adapter.mjs";
+import {requestGuestyOpenApiToken,OPEN_API_TOKEN_ENDPOINT} from "../cloudflare/guesty-open-api-auth.js";
+import {authFailure} from "../cloudflare/guesty-controlled-quote-read.js";
+import {verifyV2RatePlan,verifyV2Readback} from "./prepare-v2-inquiry.mjs";
+import {waitRuntime} from "./controlled-runtime-probe.mjs";
+const repo="zyenhomes/zyenhomes-website";
+const rootUrl="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev";
+const sha=b=>createHash("sha256").update(b).digest("hex");
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+export const RESTORE_SHA="41709ac99d346c2b02c04c2ade3a06858cd43a35a11fea40815e867ced41789c";
+export async function verifyProtectedTag({transport,token}){
+ const get=async path=>{const r=await transport("https://api.github.com/repos/"+repo+path,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json"}});if(r?.status!==200)throw Error("v2_github_read_failed");return r.json()};
+ const tag=await get("/git/ref/"+e.tag.slice(5));
+ const rule=await get("/rulesets/28479403");
+ if(tag.ref!==e.tag||tag.object?.sha!==e.sourceCommit||tag.object?.type!=="commit"||rule.enforcement!=="active"||rule.target!=="tag"||rule.conditions?.ref_name?.include?.length!==1||rule.conditions.ref_name.include[0]!==e.tag||rule.conditions.ref_name.exclude?.length!==0||rule.bypass_actors?.length!==0||!["deletion","update"].every(x=>rule.rules?.some(y=>y.type===x)))throw Error("v2_tag_protection_invalid");
+ return tag;
+}
+export function authorizeV2Read({env,head,now=Date.now()}){
+ if(!/^[a-f0-9]{40}$/.test(head??"")||env?.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!=="VERIFY_ONE_V2_RATE_PLAN "+head+" "+e.quoteId||!Number.isFinite(now)||now+60000>=Date.parse(e.expiresAt))throw Error("v2_read_not_authorized");
+}
+export function makeV2ReadSession({env,head,transport,githubTransport,claim,clock=Date.now}){
+ let used=false;
+ return async()=>{
+ authorizeV2Read({env,head,now:clock()});if(used)throw Error("v2_read_consumed");used=true;
+ if(typeof claim!=="function")throw Error("v2_durable_claim_required");
+ const tag=await verifyProtectedTag({transport:githubTransport,token:env.GITHUB_TOKEN});
+ if(await claim()!==true)throw Error("v2_durable_claim_denied");
+ let calls=0;
+ const auth=await requestGuestyOpenApiToken({env:{...env,GUESTY_OPEN_API_AUTH_ENABLED:"true"},now:clock(),transport:async(url,o)=>{if(calls++!==0||url!==OPEN_API_TOKEN_ENDPOINT||o.method!=="POST")throw Error("v2_auth_denied");return transport(url,{...o,redirect:"error",signal:AbortSignal.timeout(15000)})}});
+ if(!auth.ok)throw Error(authFailure(auth));
+ if(clock()+60000>=auth.expiresAt)throw Error("v2_token_expired");
+ const verified=await verifyV2RatePlan({token:auth.accessToken,tag,now:clock(),transport:async(url,o)=>{if(calls++!==1||o.method!=="GET")throw Error("v2_read_denied");return transport(url,o)}});
+ return {verified,tag};
+ };
+}
+export function makeCloudflareV2({account,token,transport,clock=Date.now}){
+ if(!/^[a-f0-9]{32}$/i.test(account??"")||!token||typeof transport!=="function")throw Error("v2_cf_config_invalid");
+ const base="https://api.cloudflare.com/client/v4/accounts/"+account,worker=base+"/workers/scripts/"+TARGET,versions=base+"/workers/workers/"+TARGET+"/versions",database=base+"/d1/database/"+DB;
+ async function request(url,method="GET",body){
+ const r=await transport(url,{method,redirect:"error",signal:AbortSignal.timeout(20000),headers:{Authorization:"Bearer "+token,Accept:"application/json","Content-Type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ if(!r?.ok)throw Error("v2_cf_http_failure");const j=await r.json();if(j?.success!==true||!j.result)throw Error("v2_cf_result_invalid");return j.result;
+ }
+ async function traffic(){const d=await request(worker+"/deployments");const rows=Array.isArray(d)?d:d.deployments;const x=[...rows].sort((a,b)=>Date.parse(b.created_on)-Date.parse(a.created_on))[0];if(!x?.id||x.versions?.length!==1||x.versions[0].percentage!==100)throw Error("v2_traffic_invalid");return {id:x.id,version:x.versions[0].version_id}}
+ async function metadata(){const m=await request(database);if(m.uuid!==DB||m.name!=="zyenhomes-booking-test")throw Error("v2_wrong_db");return m;}
+ // REST array batch format must be verified against real D1 contract before activation.
+ // No sequential fallback: if service rejects the array, fail closed.
+ function binding({allowBatch=false}={}){
+ const allowedRead=new Set(["SELECT * FROM controlled_quote_attempts WHERE test_key=?","SELECT * FROM booking_requests WHERE request_id=?","SELECT attempt_id FROM guesty_inquiry_sync_attempts WHERE request_id=?"]);
+ const issued=new WeakSet();let used=false;
+ function prepare(sql){if(!allowedRead.has(sql)&&![INSERT_V2_AUDIT,INSERT_V2_RECORD,ASSERT_ONE].includes(sql))throw Error("v2_sql_denied");const x={sql,params:[],bind(...p){this.params=p;return this},async all(){if(!allowedRead.has(sql))throw Error("v2_single_write_denied");const rows=await request(database+"/query","POST",{sql,params:this.params});if(rows?.length!==1||rows[0].success!==true||!Array.isArray(rows[0].results))throw Error("v2_read_invalid");return rows[0]},async first(){const r=await this.all();if(r.results.length!==1)throw Error("v2_read_count_invalid");return r.results[0]}};issued.add(x);return x;}
+ return {prepare,async batch(items){if(!allowBatch||used||items?.length!==4||items.some((x,i)=>!issued.has(x)||x.sql!==[INSERT_V2_AUDIT,ASSERT_ONE,INSERT_V2_RECORD,ASSERT_ONE][i]))throw Error("v2_batch_denied");used=true;return request(database+"/query","POST",items.map(x=>({sql:x.sql,params:x.params})));}};
+ }
+ async function readback({ratePlanId,guest}){await metadata();const db=binding();return verifyV2Readback({audit:await db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?").bind(V2_KEY).first(),record:await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(V2_REQUEST).first(),attempts:(await db.prepare("SELECT attempt_id FROM guesty_inquiry_sync_attempts WHERE request_id=?").bind(V2_REQUEST).all()).results,ratePlanId,guest,now:clock()});}
+ async function checkRecovery(id){const v=await request(worker+"/versions/"+id);const b=v.resources?.bindings;if(v.id!==id||!Array.isArray(b)||b.filter(x=>x.type==="d1").length!==1||!b.some(x=>x.name==="ISOLATED_BOOKING_DB"&&x.id===DB)||Object.entries(FLAGS).some(([k,val])=>!b.some(x=>x.name===k&&x.type==="plain_text"&&x.text===val)))throw Error("v2_recovery_invalid");}
+ async function verifyRestore(){await checkRecovery(DISABLED_ACTIVE);await checkRecovery(BASELINE_VERSION);const v=await request(versions+"/"+DISABLED_ACTIVE+"?include=modules");if(v.id!==DISABLED_ACTIVE||v.modules?.length!==1||sha(Buffer.from(v.modules[0].content_base64,"base64"))!==RESTORE_SHA)throw Error("v2_recovery_checksum_invalid");}
+ async function verifyCandidate({candidate,checksum,flags}){if(!uuid.test(candidate??"")||[DISABLED_ACTIVE,BASELINE_VERSION,SECRET_SOURCE].includes(candidate)||! /^[a-f0-9]{64}$/.test(checksum??"")||flags?.GUESTY_CONTROLLED_V2_QUOTE_ID!==e.quoteId)throw Error("v2_candidate_invalid");const v=await request(versions+"/"+candidate+"?include=modules");if(v.id!==candidate||v.main_module!=="guesty-nonblocking-isolated-worker-candidate.js"||v.modules?.length!==1||v.modules[0].name!==v.main_module||sha(Buffer.from(v.modules[0].content_base64,"base64"))!==checksum)throw Error("v2_candidate_checksum_invalid");const b=v.bindings;if(!Array.isArray(b)||new Set(b.map(x=>x.name)).size!==b.length||b.some(x=>!["d1","plain_text","secret_text"].includes(x.type))||b.filter(x=>x.type==="d1").length!==1||!b.some(x=>x.name==="ISOLATED_BOOKING_DB"&&x.id===DB)||Object.entries(flags).some(([k,val])=>!b.some(x=>x.name===k&&x.type==="plain_text"&&x.text===val))||!["GUESTY_OPEN_API_CLIENT_ID","GUESTY_OPEN_API_CLIENT_SECRET","GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN"].every(k=>b.some(x=>x.name===k&&x.type==="secret_text")))throw Error("v2_candidate_bindings_invalid");return true;}
+ async function setTraffic(target){const x=await request(worker+"/deployments","POST",{strategy:"percentage",versions:[{version_id:target,percentage:100}]});if(!x.id||(await traffic()).version!==target)throw Error("v2_traffic_uncertain_do_not_retry");}
+ function operations({candidate,checksum,flags,guest,ratePlanId,inquiryToken,runtimeTransport}){
+ let attempted=false,restored=false;
+ return {async deploy(){if(attempted)throw Error("v2_deploy_consumed");attempted=true;await verifyRestore();await verifyCandidate({candidate,checksum,flags});await readback({ratePlanId,guest});if((await traffic()).version!==DISABLED_ACTIVE||clock()<Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START)||clock()+240000>=Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE))throw Error("v2_deploy_preflight_invalid");await setTraffic(candidate);await waitRuntime({root:rootUrl,mode:"controlled_release",transport:runtimeTransport,token:inquiryToken,clock,deadline:Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)-120000});},async restore(){if(restored)throw Error("v2_restore_consumed");restored=true;await verifyRestore();const t=await traffic();if(t.version===candidate)await setTraffic(DISABLED_ACTIVE);else if(t.version!==DISABLED_ACTIVE)throw Error("v2_unexpected_traffic");},async verifyDisabled(){if((await traffic()).version!==DISABLED_ACTIVE)return false;await waitRuntime({root:rootUrl,mode:"isolated_candidate",transport:runtimeTransport,clock});return true}};
+ }
+ return Object.freeze({metadata,binding,readback,traffic,verifyRestore,verifyCandidate,operations});
+}

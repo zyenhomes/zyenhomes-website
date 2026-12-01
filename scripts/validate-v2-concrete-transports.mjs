@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {makeCloudflareV2,makeV2ReadSession,authorizeV2Read} from "./v2-concrete-transports.mjs";
+import {COMPARISON_EVIDENCE as e,INSERT_V2_AUDIT,INSERT_V2_RECORD} from "./prepare-v2-quote-registration.mjs";
+import {ASSERT_ONE} from "./v2-registration-adapter.mjs";
+import {DB} from "./nonblocking-upload-preflight.mjs";
+const head="a".repeat(40),now=Date.parse(e.expiresAt)-600000,env={GITHUB_SHA:head,GITHUB_REPOSITORY:"zyenhomes/zyenhomes-website",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"VERIFY_ONE_V2_RATE_PLAN "+head+" "+e.quoteId,GITHUB_TOKEN:"mock",GUESTY_OPEN_API_CLIENT_ID:"mock",GUESTY_OPEN_API_CLIENT_SECRET:"mock"};
+assert.doesNotThrow(()=>authorizeV2Read({env,head,now}));assert.throws(()=>authorizeV2Read({env,head,now:Date.parse(e.expiresAt)}));
+let calls=0;const githubTransport=async url=>({status:200,json:async()=>url.includes("rulesets")?{target:"tag",enforcement:"active",conditions:{ref_name:{include:[e.tag],exclude:[]}},bypass_actors:[],rules:[{type:"update"},{type:"deletion"}]}:{ref:e.tag,object:{sha:e.sourceCommit,type:"commit"}}});
+const read=makeV2ReadSession({env,head,clock:()=>now,githubTransport,claim:async()=>false,transport:async()=>{calls++}});await assert.rejects(read);assert.equal(calls,0);await assert.rejects(read);assert.equal(calls,0);
+let requests=[];const cf=makeCloudflareV2({account:"a".repeat(32),token:"mock",clock:()=>now,transport:async(url,o)=>{requests.push({url,body:o.body});return {ok:true,json:async()=>({success:true,result:o.method==="GET"?{uuid:DB,name:"zyenhomes-booking-test"}:[{success:true,results:[]}]})}}});
+assert.equal((await cf.metadata()).uuid,DB);
+const db=cf.binding();assert.throws(()=>db.prepare("DELETE FROM booking_requests"));await assert.rejects(()=>db.prepare(INSERT_V2_AUDIT).all());await assert.rejects(()=>db.batch([]));const before=requests.length;const b=cf.binding({allowBatch:true});const items=[b.prepare(INSERT_V2_AUDIT),b.prepare(ASSERT_ONE),b.prepare(INSERT_V2_RECORD),b.prepare(ASSERT_ONE)];await b.batch(items);assert.equal(requests.length,before+1);assert.equal(JSON.parse(requests.at(-1).body).length,4);await assert.rejects(()=>b.batch(items));assert.equal(requests.length,before+1);
+await assert.rejects(()=>cf.verifyCandidate({candidate:"wrong",checksum:"x",flags:{}}));
+console.log("PASS: V2 concrete adapter boundaries, protected read preflight and single batch transport");
