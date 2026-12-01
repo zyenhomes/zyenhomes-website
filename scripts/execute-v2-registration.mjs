@@ -10,7 +10,7 @@ import {V2_ID} from "./v2-inquiry-identity.mjs";
 import {UPLOAD_CLAIM,UPLOAD_START,UPLOAD_CUTOFF} from "./run-v2-pinned-upload.mjs";
 export const CANDIDATE="9912eb3f-e948-46b8-8c9a-bab2773881a0",UPLOAD_COMMIT="a068dd252f3255706f5d7a0b51436e1d302e7ec3",UPLOAD_RUN="46757037881";
 export const REGISTRATION_CLAIM="refs/tags/guesty-v2-registration-execute-6b0ecf1f2d8983b0d82521ed-consumed";
-export const REGISTRATION_EXECUTION_ENABLED=true;
+export const REGISTRATION_EXECUTION_ENABLED=false;
 const base="https://api.github.com/repos/zyenhomes/zyenhomes-website";
 export function authorizeRegistration({env,head,now}){
  if(!REGISTRATION_EXECUTION_ENABLED||!env||! /^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!=="zyenhomes/zyenhomes-website"||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!=="REGISTER_ONE_V2 "+head+" "+CANDIDATE||!Number.isFinite(now)||now<Date.parse(UPLOAD_START)||now+360000>=Date.parse(UPLOAD_CUTOFF))throw Error("v2_registration_approval_invalid");

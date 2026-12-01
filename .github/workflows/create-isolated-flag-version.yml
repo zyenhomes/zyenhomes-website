@@ -1366,7 +1366,8 @@ jobs:
         run: node scripts/run-v2-pinned-upload.mjs
 
   execute_one_v2_registration:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('REGISTER_ONE_V2 {0} 9912eb3f-e948-46b8-8c9a-bab2773881a0', github.sha) }}
+    # Replaced by immediate registration authorization.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: guesty-webhook-activation
@@ -1394,3 +1395,34 @@ jobs:
           CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
         run: node scripts/execute-v2-registration.mjs
+
+  execute_v2_registration_now:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('REGISTER_V2_NOW {0} 701756d137ed1f55a69ba92bf66c02b9c9a8ed29714b815faec95809df0595f2', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-registration-now.mjs
+      - name: One replacement upload and isolated registration with recovery
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: node scripts/execute-v2-registration-now.mjs
