@@ -890,8 +890,8 @@ jobs:
           JS
           echo 'PASS: dry run only; no Cloudflare upload or deployment'
   upload_restricted_activation_version:
-    # Upload completed successfully in run 46506001454; no further uploads.
-    if: ${{ false }}
+    # Explicit one-time corrected executable upload; never deploy.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION {0} 866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
@@ -906,7 +906,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c2b8810f474396f3477dab256bb463070343256c
+          ref: ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7
           path: approved-activation-source
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -921,11 +921,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
           CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$APPROVAL" = "UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION $GITHUB_SHA 6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f"
-          ACTIVATION_START="2026-11-30T23:00:00.000Z" ACTIVATION_CUTOFF="2026-11-30T23:15:00.000Z" node scripts/stage-controlled-activation-bundle.mjs
+          test "$APPROVAL" = "UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION $GITHUB_SHA 866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411"
+          node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: token format only")'
+          ACTIVATION_START="2026-12-01T02:00:00.000Z" ACTIVATION_CUTOFF="2026-12-01T02:15:00.000Z" node scripts/stage-controlled-activation-bundle.mjs
       - name: Build exact bundle without credentials or upload
         env:
           WRANGLER_SEND_METRICS: 'false'
@@ -951,7 +953,8 @@ jobs:
           const files=readdirSync(dir,{withFileTypes:true});
           if(!files.some(f=>f.name===entry&&f.isFile())||files.some(f=>!f.isFile()||![entry,entry+'.map','README.md'].includes(f.name)))throw Error('unexpected_bundle_modules');
           const bytes=readFileSync(dir+'/'+entry);if(!bytes.length)throw Error('empty_bundle');
-          console.log('PASS: complete single executable module SHA-256 '+createHash('sha256').update(bytes).digest('hex'));
+          const checksum=createHash('sha256').update(bytes).digest('hex');if(checksum!=='866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411')throw Error('corrected_bundle_checksum_mismatch');
+          console.log('PASS: exact corrected executable SHA-256 '+checksum);
           console.log('Fixed window and source: '+JSON.stringify(JSON.parse(readFileSync(manifest,'utf8'))));
           JS
           echo 'PASS: dry run only; no Cloudflare upload or deployment'

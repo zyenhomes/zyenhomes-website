@@ -6,10 +6,10 @@ import {DB,FLAGS} from "./nonblocking-upload-preflight.mjs";
 import {authorizeOperation,changeTrafficOnce} from "./run-controlled-activation-operation.mjs";
 import {prepareNextVersion,verifyPriorExecutable,PRIOR,OLD_CUTOFF} from "./controlled-next-window.mjs";
 const now=Date.parse(START);
-assert.equal(CANDIDATE,"d01aa5a2-3749-4485-a7a8-787b0da152dd");
+assert.equal(CANDIDATE,"UNVERIFIED_CORRECTED_RELEASE");
 assert.equal(Date.parse(CUTOFF)-now,900000);
 assert.ok(now>Date.parse(OLD_CUTOFF));
-assert.equal(deploymentPlan({now,active:RESTORE,attemptCount:0}).candidate,CANDIDATE);
+assert.throws(()=>deploymentPlan({now,active:RESTORE,attemptCount:0}));
 for(const patch of [{now:now-1},{now:Date.parse(CUTOFF)-240000},{active:PRIOR},{attemptCount:1}])assert.throws(()=>deploymentPlan({now,active:RESTORE,attemptCount:0,...patch}));
 assert.equal(restorePlan({active:RESTORE}).alreadyRestored,true);
 assert.throws(()=>restorePlan({active:PRIOR}));
@@ -17,9 +17,9 @@ const b=[{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB},...Object.entries(FLAGS).m
 verifyRecovery({id:RESTORE,resources:{bindings:b}},RESTORE);
 assert.throws(()=>verifyRecovery({id:RESTORE,resources:{bindings:[...b,{name:"OTHER",type:"d1",id:DB}]}},RESTORE));
 const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
-for(const job of ["deploy_restricted_activation","execute_controlled_inquiry","upload_restricted_activation_version","upload_next_window","combined_controlled_inquiry","restore_restricted_activation"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
+for(const job of ["deploy_restricted_activation","execute_controlled_inquiry","upload_next_window","combined_controlled_inquiry","restore_restricted_activation"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
 const head="a".repeat(40),env={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"DEPLOY_ONE_RESTRICTED_ACTIVATION "+head+" "+CANDIDATE+" "+BUILD_SHA};
-assert.doesNotThrow(()=>authorizeOperation(env,head,"deploy",now));
+assert.throws(()=>authorizeOperation(env,head,"deploy",now));
 assert.throws(()=>authorizeOperation(env,head,"deploy",Date.parse(CUTOFF)));
 assert.throws(()=>authorizeOperation(env,head,"inquiry",now));
 let calls=0;
@@ -39,7 +39,7 @@ assert.throws(()=>authorizeNextUpload({...uploadEnv,GITHUB_RUN_ATTEMPT:"2"},head
 assert.throws(()=>authorizeCombined(env,head,now));
 // Mutation workflows remain disabled until a new reviewed artifact is approved.
 const combinedEnv={...env,APPROVAL:"RUN_ONE_INQUIRY_AND_RESTORE "+head+" "+CANDIDATE+" "+BUILD_SHA,CONTROLLED_INQUIRY_TOKEN:"a".repeat(64)};
-assert.doesNotThrow(()=>authorizeCombined(combinedEnv,head,now));
+assert.throws(()=>authorizeCombined(combinedEnv,head,now));
 assert.throws(()=>authorizeCombined(combinedEnv,head,now-1),/activation_not_started/);
 assert.throws(()=>authorizeCombined({...combinedEnv,CONTROLLED_INQUIRY_TOKEN:"bad"},head,now),/controlled_inquiry_token_missing_or_invalid_format/);
 for(const patch of [{GITHUB_RUN_ATTEMPT:"2"},{CONTROLLED_INQUIRY_TOKEN:"bad"},{APPROVAL:combinedEnv.APPROVAL.replace(CANDIDATE,PRIOR)}])assert.throws(()=>authorizeCombined({...combinedEnv,...patch},head,now));

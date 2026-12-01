@@ -41,8 +41,8 @@ export async function uploadOnce({account,token,bundle,transport,guest,now=Date.
  }
  if(!rows.length||new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!Number.isInteger(r.number)||r.annotations?.["workers/tag"]===TAG))throw Error("version_already_exists_or_listing_uncertain_do_not_retry");
  const latest=[...rows].sort((a,b)=>b.number-a.number)[0];
- if(latest.id!==SECRET_SOURCE)throw Error("secret_source_not_latest_do_not_retry");
- const store=await openControlledBookingStore({account,token,transport});
+ if(latest.id!=="d01aa5a2-3749-4485-a7a8-787b0da152dd")throw Error("latest_version_changed_do_not_retry");
+ const store=await openControlledBookingStore({account,token,transport:async(url,o)=>{if(o.method==="POST"){const sql=JSON.parse(o.body).sql;if(typeof sql!=="string"||!/^(SELECT|PRAGMA)\b/i.test(sql.trim())||sql.includes(";"))throw Error("read_only_sql_required");}else if(o.method!=="GET")throw Error("read_only_method_required");return transport(url,o);}});
  await store.readPreparedRecord({approvedQuoteId:APPROVED_QUOTE.quoteId,expectedAudit:APPROVED_QUOTE,guest});
  const audit=await store.inspectInquiryAudit();
  if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)throw Error("inquiry_already_attempted");
