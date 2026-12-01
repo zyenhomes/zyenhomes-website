@@ -1316,3 +1316,50 @@ jobs:
         with:
           node-version: "22"
       - run: node scripts/validate-v2-release-infrastructure.mjs
+
+  upload_one_v2_pinned_version:
+    # Disabled; separate upload authorization required.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fa82b4a613a3fbf1312549868e97017dd80050b0
+          path: approved-v2-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rebuild pinned source without Cloudflare credentials
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          read -r command head mode start cutoff checksum extra <<< "$APPROVAL"
+          test "$command" = UPLOAD_ONE_V2_VERSION
+          test "$head" = "$GITHUB_SHA"
+          test -z "$extra"
+          case "$mode" in registration|inquiry) ;; *) exit 1 ;; esac
+          mkdir "$RUNNER_TEMP/v2-toolchain"
+          printf '%s\n' '{"name":"v2-toolchain","version":"1.0.0","private":true}' > "$RUNNER_TEMP/v2-toolchain/package.json"
+          npm install --prefix "$RUNNER_TEMP/v2-toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/v2-toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          node approved-v2-source/scripts/build-v2-local.mjs build "$PWD/approved-v2-source" "$RUNNER_TEMP/v2-pinned" fa82b4a613a3fbf1312549868e97017dd80050b0 "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" "$mode"
+      - name: Verify and upload exact version only
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          V2_BUILD_DIR: ${{ runner.temp }}/v2-pinned
+        run: node scripts/run-v2-pinned-upload.mjs
