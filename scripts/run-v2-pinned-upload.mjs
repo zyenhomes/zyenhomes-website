@@ -9,7 +9,7 @@ import {SECRET_SOURCE} from "./controlled-activation-artifact.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
 import {makeCloudflareV2} from "./v2-concrete-transports.mjs";
 import {verifyV2Receipt} from "./v2-version-artifact.mjs";
-export const UPLOAD_ENABLED=true;
+export const UPLOAD_ENABLED=false;
 export const UPLOAD_START="2026-12-02T01:00:00.000Z",UPLOAD_CUTOFF="2026-12-02T01:15:00.000Z";
 export const UPLOAD_CLAIM="refs/tags/guesty-v2-registration-upload-6b0ecf1f2d8983b0d82521ed-consumed";
 export async function claimRegistrationUpload({head,token,transport}){

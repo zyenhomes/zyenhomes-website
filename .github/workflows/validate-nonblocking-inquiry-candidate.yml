@@ -63,6 +63,7 @@ jobs:
           node scripts/validate-v2-pinned-registration.mjs
           node scripts/validate-v2-build-and-registration.mjs
           node scripts/validate-v2-pinned-builds.mjs
+          node scripts/validate-v2-registration-execution.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs
