@@ -1176,3 +1176,35 @@ jobs:
           const result=await diagnoseExistingQuote({...selectExistingOpenApiToken(process.env),transport:fetch});
           console.log(JSON.stringify(result));
           JS
+
+  authenticate_read_existing_quote_once:
+    # One explicitly approved OAuth diagnostic, no live inquiry or deployment.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('AUTH_ONCE_READ_EXISTING_QUOTE {0} 6b0cf85660b7ec6d39f5178c', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate offline
+        run: node scripts/validate-authenticate-and-read-existing-quote.mjs
+      - name: One OAuth exchange and existing quote GET
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {authenticateAndRead} from "./scripts/authenticate-and-read-existing-quote.mjs";
+          console.log(JSON.stringify(await authenticateAndRead({env:process.env,head:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),transport:fetch})));
+          JS

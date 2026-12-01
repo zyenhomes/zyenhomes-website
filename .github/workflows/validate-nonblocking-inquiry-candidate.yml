@@ -51,6 +51,7 @@ jobs:
           node scripts/validate-nonblocking-activation-policy.mjs
           node scripts/validate-controlled-quote-read.mjs
           node scripts/validate-existing-guesty-quote-diagnostic.mjs
+          node scripts/validate-authenticate-and-read-existing-quote.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs
