@@ -1,3 +1,4 @@
+import {claimComparison} from "./claim-guesty-comparison.mjs";
 // Diagnostic only. No persistence, inquiry, payment or deployment.
 import {requestGuestyOpenApiToken,OPEN_API_TOKEN_ENDPOINT} from "../cloudflare/guesty-open-api-auth.js";
 import {authFailure,QUOTE_QUERY,quoteReadUrl,quoteHttpFailure,inspectRetrievedQuote,parseRetrievedQuote} from "../cloudflare/guesty-controlled-quote-read.js";
@@ -6,13 +7,15 @@ const CREATE="https://open-api.guesty.com/v1/quotes"+QUOTE_QUERY;
 export function authorizeComparison(env,head){
  if(!/^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_RUN_ATTEMPT!=="1"||env.APPROVAL!=="COMPARE_ONE_NEW_GUESTY_QUOTE "+head)throw Error("comparison_not_authorized");
 }
-export function makeComparisonSession({env,head,transport,clock=Date.now,report=console.log}){
+export function makeComparisonSession({env,head,transport,claimTransport,clock=Date.now,report=console.log}){
  let used=false;
  return async function run(){
   authorizeComparison(env,head);
   if(used)throw Error("comparison_already_consumed");
   used=true;
   if(typeof transport!=="function")throw Error("comparison_transport_missing");
+  await claimComparison({env,head,transport:claimTransport});
+  report("PASS: durable single-use authorization consumed");
   let calls=0;
   const auth=await requestGuestyOpenApiToken({env:{GUESTY_OPEN_API_AUTH_ENABLED:"true",GUESTY_OPEN_API_CLIENT_ID:env.GUESTY_OPEN_API_CLIENT_ID,GUESTY_OPEN_API_CLIENT_SECRET:env.GUESTY_OPEN_API_CLIENT_SECRET},now:clock(),transport:async(url,o)=>{
    if(calls!==0||url!==OPEN_API_TOKEN_ENDPOINT||o.method!=="POST")throw Error("comparison_transport_denied");
