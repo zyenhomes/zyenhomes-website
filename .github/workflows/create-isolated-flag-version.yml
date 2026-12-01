@@ -1140,3 +1140,37 @@ jobs:
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
           CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
         run: node scripts/run-combined-controlled-inquiry.mjs
+
+  diagnose_existing_guesty_quote:
+    # Preparation only; separate explicit diagnostic authorization required.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline diagnostic safety tests
+        run: node scripts/validate-existing-guesty-quote-diagnostic.mjs
+      - name: Read existing quote with existing token only
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          EXISTING_OPEN_API_TOKEN: ${{ secrets.GUESTY_EXISTING_OPEN_API_ACCESS_TOKEN }}
+          EXISTING_OPEN_API_TOKEN_EXPIRES_AT: ${{ vars.GUESTY_EXISTING_OPEN_API_TOKEN_EXPIRES_AT }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {authorizeDiagnostic,diagnoseExistingQuote} from "./scripts/diagnose-existing-guesty-quote.mjs";
+          authorizeDiagnostic(process.env,execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim());
+          const result=await diagnoseExistingQuote({token:process.env.EXISTING_OPEN_API_TOKEN,tokenExpiresAt:process.env.EXISTING_OPEN_API_TOKEN_EXPIRES_AT,transport:fetch});
+          console.log(JSON.stringify(result));
+          JS
