@@ -14,7 +14,7 @@ export function createIsolatedRuntime(env,transport){
  if(!result.ok)throw Error(authFailure(result));
  return result.accessToken;
  }
- async function readQuote(id){return retrieveControlledQuote({id,account:env.GUESTY_EXPECTED_ACCOUNT_ID,getToken,transport});}
+ async function readQuote(id,expected){return retrieveControlledQuote({id,account:env.GUESTY_EXPECTED_ACCOUNT_ID,getToken,transport,expected});}
  async function readReservation(id){
   return retrieveV3Reservation({id,getToken,transport});
 }

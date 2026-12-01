@@ -32,7 +32,7 @@ export async function diagnoseExistingQuote({token,tokenExpiresAt,transport,cloc
   return transport(url,options);
  };
  let quote;
- try{quote=await retrieveControlledQuote({id:expected.quoteId,account:TEST_BOOKING.accountId,getToken:async()=>token,transport:checkedTransport,clock,onDiagnostic:(raw,context)=>report(JSON.stringify(inspectRetrievedQuote(raw,{...context,expected})))});}
+ try{quote=await retrieveControlledQuote({id:expected.quoteId,account:TEST_BOOKING.accountId,getToken:async()=>token,transport:checkedTransport,clock,expected,onDiagnostic:(raw,context)=>report(JSON.stringify(inspectRetrievedQuote(raw,{...context,expected})))});}
  catch(e){throw Error(QUOTE_FAILURES.includes(e?.message)?e.message:"diagnostic_read_failed");}
  const q=validateControlledQuote(quote,clock());
  for(const k of ["quoteId","ratePlanId","currency","totalCents","expiresAt"])if(q[k]!==expected[k])throw Error("diagnostic_exact_quote_mismatch:"+k);

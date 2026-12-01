@@ -47,7 +47,7 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
  stage="provenance";
  if(controlled)record=await verifyControlledProvenance({db,approval:a,record,now:clock()});
   listing=lookupBookingRequestListing(record.property_id);
- stage="quote_read";quote=await readQuote(a.quoteId);
+ stage="quote_read";quote=await readQuote(a.quoteId,controlled?Object.freeze({quoteId:a.quoteId,ratePlanId:a.ratePlanId,currency:a.currency,totalCents:a.totalCents,expiresAt:a.quoteExpiresAt}):undefined);
  stage="quote_validation";
  if(controlled)record=await verifyControlledProvenance({db,approval:a,record,quote,now:clock()});
  quoteExpiry=Date.parse(quote?.expiresAt);

@@ -52,7 +52,7 @@ export function makeComparisonSession({env,head,transport,claimTransport,clock=D
   const cq=createdRaw?.results??createdRaw,rq=raw?.results??raw;
   const structure=Object.fromEntries(fields.map(k=>[k,{created:Object.hasOwn(cq,k),retrieved:!!rq&&typeof rq==="object"&&Object.hasOwn(rq,k)}]));
   report(JSON.stringify({stage:"retrieve",diagnostics:read,structure,writeAuthorized:false}));
-  const validated=validateControlledQuote(parseRetrievedQuote(raw,{id:created.quoteId,account:b.accountId,now:clock()}),clock());
+  const validated=validateControlledQuote(parseRetrievedQuote(raw,{id:created.quoteId,account:b.accountId,now:clock(),expected:created,httpStatus:response.status}),clock());
   for(const k of ["quoteId","ratePlanId","currency","totalCents","expiresAt"])if(validated[k]!==created[k])throw Error("comparison_mismatch_"+k);
   return Object.freeze({requests:calls,quoteId:created.quoteId,totalCents:created.totalCents,currency:created.currency,expiresAt:created.expiresAt,previousPriceMatches:created.totalCents===166140,writeAuthorized:false});
  };

@@ -34,17 +34,23 @@ export function inspectRetrievedQuote(raw,{id,account,now=Date.now(),expected}={
  try{financial=validateControlledQuote({...q,status:"valid"},now);}catch{}
  return Object.freeze({shapeValid:true,status,checks:Object.freeze(checks),financialValidated:financial!==null,expectedRatePlanMatches:!!financial&&financial.ratePlanId===expected?.ratePlanId,expectedCurrencyMatches:!!financial&&financial.currency===expected?.currency,expectedTotalMatches:!!financial&&financial.totalCents===expected?.totalCents,expectedExpiryMatches:!!financial&&financial.expiresAt===expected?.expiresAt,writeAuthorized:false});
 }
-export function parseRetrievedQuote(raw,{id,account,now=Date.now()}={}){
+export function parseRetrievedQuote(raw,{id,account,now=Date.now(),expected,httpStatus}={}){
  const q=raw?.results??raw;
  if(!q||typeof q!=="object"||Array.isArray(q))throw Error("quote_read_shape_invalid");
  // Guesty documents these exact top-level fields; do not infer missing values from the request.
  for(const [field,matched] of Object.entries({id:q._id===id,account:!!account&&q.accountId===account,listing:q.unitTypeId===TEST_BOOKING.listingId,check_in:q.checkInDateLocalized===TEST_BOOKING.checkIn,check_out:q.checkOutDateLocalized===TEST_BOOKING.checkOut,guests:q.guestsCount===TEST_BOOKING.guests}))if(!matched)throw Error("quote_read_identity_"+field+"_invalid");
- const statusFailure=quoteStatusFailure(q);if(statusFailure)throw Error(statusFailure);
+ const statusFailure=quoteStatusFailure(q);
+ const omitted=statusFailure==="quote_read_status_missing";
+ if(statusFailure&&(!omitted||httpStatus!==200||!expected))throw Error(statusFailure);
  if(!Number.isFinite(now)||!(Date.parse(q.createdAt)<=now)||!(Date.parse(q.expiresAt)>now)||!(Date.parse(q.expiresAt)>Date.parse(q.createdAt)))throw Error("quote_read_expiry_invalid");
- try{validateControlledQuote(q,now);}catch(e){throw Error(e?.message==="quote_identity_mismatch"?"quote_read_identity_invalid":"quote_read_invoice_invalid");}
- return q;
+ // Normalize only a successful GET with independently verified creation provenance.
+ const normalized=omitted?{...q,status:"valid"}:q;
+ let verified;try{verified=validateControlledQuote(normalized,now);}catch(e){throw Error(e?.message==="quote_identity_mismatch"?"quote_read_identity_invalid":"quote_read_invoice_invalid");}
+ if(omitted&&(!expected||expected.quoteId!==id||!Number.isSafeInteger(expected.totalCents)||expected.totalCents<=0||expected.currency!=="CAD"||typeof expected.ratePlanId!=="string"||!expected.ratePlanId.trim()||!(Date.parse(expected.expiresAt)>now)))throw Error("quote_read_identity_invalid");
+ if(omitted&&["quoteId","ratePlanId","currency","totalCents","expiresAt"].some(k=>verified[k]!==expected[k]))throw Error("quote_read_identity_invalid");
+ return normalized;
 }
-export async function retrieveControlledQuote({id,account,getToken,transport,clock=Date.now,onDiagnostic}){
+export async function retrieveControlledQuote({id,account,getToken,transport,clock=Date.now,onDiagnostic,expected}){
  const url=quoteReadUrl(id);
  const token=await getToken();
  if(typeof token!=="string"||!token.trim())throw Error("quote_auth_response_invalid");
@@ -53,5 +59,5 @@ export async function retrieveControlledQuote({id,account,getToken,transport,clo
  let raw;try{raw=await response.json();}catch{throw Error("quote_read_json_invalid");}
  const now=clock();
  if(typeof onDiagnostic==="function")onDiagnostic(raw,{id,account,now});
- return parseRetrievedQuote(raw,{id,account,now});
+ return parseRetrievedQuote(raw,{id,account,now,expected,httpStatus:response.status});
 }

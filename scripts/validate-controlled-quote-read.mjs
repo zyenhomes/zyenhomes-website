@@ -33,3 +33,15 @@ assert.equal(inspectRetrievedQuote(null).shapeValid,false);
 assert.throws(()=>parseRetrievedQuote({...q,createdAt:a.expiresAt},{id:a.quoteId,account:b.accountId,now}),{message:"quote_read_expiry_invalid"});
 let observed;await assert.rejects(()=>retrieveControlledQuote({...input,onDiagnostic:(raw,ctx)=>{observed=inspectRetrievedQuote(raw,{...ctx,expected:a})},transport:async()=>({ok:true,json:async()=>({...q,status:"expired"})})}),{message:"quote_read_status_expired"});assert.equal(observed.expectedTotalMatches,true);assert.equal(observed.writeAuthorized,false);
 console.log("PASS: consolidated sanitized diagnostic never authorizes writes");
+
+// Observed Guesty GET contract: omission only, exact trusted creation identity and HTTP 200.
+const ctx={id:a.quoteId,account:b.accountId,now,expected:a,httpStatus:200};
+assert.deepEqual(parseRetrievedQuote(missingStatus,ctx),q);
+assert.equal(Object.hasOwn(missingStatus,"status"),false);
+assert.deepEqual(await retrieveControlledQuote({...input,expected:a,transport:async()=>({ok:true,status:200,json:async()=>missingStatus})}),q);
+for(const patch of [{expected:undefined},{httpStatus:201},{httpStatus:undefined}])assert.throws(()=>parseRetrievedQuote(missingStatus,{...ctx,...patch}),{message:"quote_read_status_missing"});
+for(const patch of [{quoteId:"wrong"},{ratePlanId:"wrong"},{totalCents:166141},{currency:"USD"},{expiresAt:new Date(now+1000).toISOString()}])assert.throws(()=>parseRetrievedQuote(missingStatus,{...ctx,expected:{...a,...patch}}));
+for(const status of ["expired",null,undefined,"unknown","VALID"])assert.throws(()=>parseRetrievedQuote({...q,status},ctx));
+for(const patch of [{accountId:"wrong"},{unitTypeId:"wrong"},{guestsCount:7},{checkInDateLocalized:"wrong"},{checkOutDateLocalized:"wrong"},{expiresAt:new Date(now).toISOString()},{rates:null}])assert.throws(()=>parseRetrievedQuote({...missingStatus,...patch},ctx));
+await assert.rejects(()=>retrieveControlledQuote({...input,expected:a,transport:async()=>({ok:false,status:410,json:async()=>missingStatus})}),{message:"quote_read_410"});
+console.log("PASS: omitted GET status normalized only with exact verified creation provenance; all other statuses and mismatches blocked");

@@ -1210,8 +1210,8 @@ jobs:
           JS
 
   compare_new_guesty_quote_once:
-    # Explicitly authorized protected comparison; durable marker required before OAuth.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('COMPARE_ONE_NEW_GUESTY_QUOTE {0}', github.sha) }}
+    # Consumed protected comparison authorization; no additional calls permitted.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     environment: guesty-webhook-activation
