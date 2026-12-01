@@ -1,3 +1,4 @@
+import {RULESET_PINS,verifyPinnedRuleset} from "./v2-ruleset-verification.mjs";
 // Concrete transport adapters, invoked only by separately authorized orchestration.
 // No implicit fetch; never retry a mutation. No production endpoint.
 import {createHash} from "node:crypto";
@@ -20,7 +21,11 @@ export async function verifyProtectedTag({transport,token}){
  const get=async path=>{const r=await transport("https://api.github.com/repos/"+repo+path,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json"}});if(r?.status!==200)throw Error("v2_github_read_failed");return r.json()};
  const tag=await get("/git/ref/"+e.tag.slice(5));
  const rule=await get("/rulesets/28479403");
- if(tag.ref!==e.tag||tag.object?.sha!==e.sourceCommit||tag.object?.type!=="commit"||rule.enforcement!=="active"||rule.target!=="tag"||rule.conditions?.ref_name?.include?.length!==1||rule.conditions.ref_name.include[0]!==e.tag||rule.conditions.ref_name.exclude?.length!==0||rule.bypass_actors?.length!==0||!["deletion","update"].every(x=>rule.rules?.some(y=>y.type===x)))throw Error("v2_tag_protection_invalid");
+ if(tag.ref!==e.tag)throw Error("v2_source_tag_ref_invalid");
+ if(tag.object?.sha!==e.sourceCommit)throw Error("v2_source_tag_commit_invalid");
+ if(tag.object?.type!=="commit")throw Error("v2_source_tag_type_invalid");
+ const protection=verifyPinnedRuleset(rule,RULESET_PINS.comparison);
+ console.log("PASS: source ruleset revision verified; bypass visibility="+protection.bypassVisibility);
  return tag;
 }
 export function authorizeV2Read({env,head,now=Date.now()}){
