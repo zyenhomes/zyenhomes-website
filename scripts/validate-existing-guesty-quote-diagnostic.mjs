@@ -20,3 +20,10 @@ await assert.rejects(()=>diagnoseExistingQuote({...input,transport:async()=>({ok
 const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
 assert.match(workflow,/diagnose_existing_guesty_quote:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
 console.log("PASS: existing token only, no OAuth fallback, one GET, exact pricing and disabled diagnostic gate");
+
+const {selectExistingOpenApiToken}=await import("./diagnose-existing-guesty-quote.mjs");
+const token="x".repeat(32),expiry=iso(now+600000);
+assert.deepEqual(selectExistingOpenApiToken({EXISTING_OPEN_API_TOKEN:token,EXISTING_OPEN_API_TOKEN_EXPIRES_AT:expiry},now),{token,tokenExpiresAt:expiry});
+assert.deepEqual(selectExistingOpenApiToken({LEGACY_OPEN_API_TOKEN:token,LEGACY_OPEN_API_TOKEN_EXPIRES_AT:String(now+600000)},now),{token,tokenExpiresAt:expiry});
+for(const bad of [{},{GUESTY_CLIENT_ID:"mock",GUESTY_CLIENT_SECRET:"mock"},{EXISTING_OPEN_API_TOKEN:token},{LEGACY_OPEN_API_TOKEN:token,LEGACY_OPEN_API_TOKEN_EXPIRES_AT:String(now)},{LEGACY_OPEN_API_TOKEN:token,LEGACY_OPEN_API_TOKEN_EXPIRES_AT:String(now+600000),EXISTING_OPEN_API_TOKEN:token,EXISTING_OPEN_API_TOKEN_EXPIRES_AT:expiry}])assert.throws(()=>selectExistingOpenApiToken(bad,now));
+console.log("PASS: existing Open API token sources only; no Booking Engine fallback or token generation");

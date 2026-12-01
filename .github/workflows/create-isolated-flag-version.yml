@@ -1166,11 +1166,13 @@ jobs:
           APPROVAL: ${{ inputs.confirmation }}
           EXISTING_OPEN_API_TOKEN: ${{ secrets.GUESTY_EXISTING_OPEN_API_ACCESS_TOKEN }}
           EXISTING_OPEN_API_TOKEN_EXPIRES_AT: ${{ vars.GUESTY_EXISTING_OPEN_API_TOKEN_EXPIRES_AT }}
+          LEGACY_OPEN_API_TOKEN: ${{ secrets.GUESTY_OPEN_API_ACCESS_TOKEN }}
+          LEGACY_OPEN_API_TOKEN_EXPIRES_AT: ${{ vars.GUESTY_OPEN_API_TOKEN_EXPIRES_AT }}
         run: |
           node --input-type=module <<'JS'
           import {execFileSync} from "node:child_process";
-          import {authorizeDiagnostic,diagnoseExistingQuote} from "./scripts/diagnose-existing-guesty-quote.mjs";
+          import {authorizeDiagnostic,diagnoseExistingQuote,selectExistingOpenApiToken} from "./scripts/diagnose-existing-guesty-quote.mjs";
           authorizeDiagnostic(process.env,execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim());
-          const result=await diagnoseExistingQuote({token:process.env.EXISTING_OPEN_API_TOKEN,tokenExpiresAt:process.env.EXISTING_OPEN_API_TOKEN_EXPIRES_AT,transport:fetch});
+          const result=await diagnoseExistingQuote({...selectExistingOpenApiToken(process.env),transport:fetch});
           console.log(JSON.stringify(result));
           JS
