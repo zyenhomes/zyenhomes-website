@@ -1,3 +1,4 @@
+import {V2_ID} from "./v2-inquiry-identity.mjs";
 // No implicit fetch, no CLI, no deployment or secret mutation.
 import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
 import {DB,TARGET} from "./nonblocking-upload-preflight.mjs";
@@ -54,7 +55,7 @@ export async function verifyControlledDeployment({account,token,candidate,transp
  return Object.freeze({candidate,deadline});
 }
 export function buildControlledApproval({record,expectedQuoteId,expectedRatePlanId,expectedTotalCents,
- guest,runId,deadline,now=Date.now()}={}){
+ guest,runId,deadline,requestId=CONTROLLED_REQUEST_ID,now=Date.now()}={}){
  if(!Number.isFinite(now)||typeof runId!=="string"||!/^[0-9]{1,30}$/.test(runId)||
     !/^[a-f0-9]{24}$/i.test(expectedQuoteId??"")||typeof expectedRatePlanId!=="string"||!expectedRatePlanId||
     !Number.isSafeInteger(expectedTotalCents)||expectedTotalCents<=0||
@@ -64,20 +65,20 @@ export function buildControlledApproval({record,expectedQuoteId,expectedRatePlan
    throw Error("controlled_approval_identity_mismatch");
  const expires=Math.min(now+300000,Date.parse(record.expiresAt),Date.parse(deadline));
  if(!(expires>now+120000))throw Error("controlled_approval_window_too_short");
- const a={approved:true,requestId:CONTROLLED_REQUEST_ID,attemptId:"attempt-"+runId,claimToken:"claim-"+runId,
+ const a={approved:true,requestId,attemptId:"attempt-"+runId,claimToken:"claim-"+runId,
    propertyId:PROPERTY_ID,checkIn:TEST_BOOKING.checkIn,checkOut:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,
    accountId:TEST_BOOKING.accountId,listingId:TEST_BOOKING.listingId,quoteId:record.quoteId,
    quoteExpiresAt:record.expiresAt,ratePlanId:record.ratePlanId,currency:"CAD",totalCents:record.totalCents,
    guestEmail:guest?.email,guestPhone:guest?.phone,issuedAt:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString()};
  assertControlledApproval(a,now);
- assertControlledCutoff({GUESTY_CONTROLLED_EXECUTION_DEADLINE:deadline},a,now);
+ assertControlledCutoff({GUESTY_CONTROLLED_EXECUTION_DEADLINE:deadline,...(a?.requestId===V2_ID.requestId?{GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId}:{})},a,now);
  return Object.freeze(a);
 }
 export async function invokeControlledInquiry({approval,token,transport,deadline,now=Date.now}={}){
  if(typeof token!=="string"||!/^[A-Za-z0-9_-]{48,256}$/.test(token)||typeof transport!=="function"||typeof now!=="function")
    throw Error("controlled_invocation_dependencies_missing");
  assertControlledApproval(approval,now());
- assertControlledCutoff({GUESTY_CONTROLLED_EXECUTION_DEADLINE:deadline},approval,now());
+ assertControlledCutoff({GUESTY_CONTROLLED_EXECUTION_DEADLINE:deadline,...(approval?.requestId===V2_ID.requestId?{GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId}:{})},approval,now());
  let response,data;
  try{
    response=await transport(ISOLATED_INQUIRY_URL,{method:"POST",redirect:"error",

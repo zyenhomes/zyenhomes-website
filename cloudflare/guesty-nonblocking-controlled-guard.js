@@ -1,3 +1,4 @@
+import {V2_ID,isV2Approval,assertV2Identity} from "../scripts/v2-inquiry-identity.mjs";
 // Exact controlled test only. No network, database writes or production fallback.
 import {TEST_BOOKING,validateControlledQuote} from "../scripts/controlled-guesty-quote.mjs";
 import {QUOTE_TEST_KEY} from "../scripts/controlled-guesty-quote-claim.mjs";
@@ -16,6 +17,8 @@ export function assertControlledEnvironment(env){
 }
 // A release-specific absolute cutoff cannot be extended by a caller.
 export function assertControlledCutoff(env,approval,now){
+ if(isV2Approval(approval)&&env?.GUESTY_CONTROLLED_V2_QUOTE_ID!==V2_ID.quoteId)throw Error("v2_release_not_pinned");
+ if(!isV2Approval(approval)&&env?.GUESTY_CONTROLLED_V2_QUOTE_ID)throw Error("v1_not_allowed_in_v2_release");
  const deadline=Date.parse(env?.GUESTY_CONTROLLED_EXECUTION_DEADLINE);
  if(!Number.isFinite(now)||!Number.isFinite(deadline)||deadline<=now||
     !Number.isFinite(Date.parse(approval?.expiresAt))||
@@ -23,7 +26,7 @@ export function assertControlledCutoff(env,approval,now){
    throw Error("controlled_execution_cutoff");
 }
 export function assertControlledApproval(a,now){
- if(!Number.isFinite(now)||a?.approved!==true||a.requestId!==CONTROLLED_REQUEST_ID||
+ if(!Number.isFinite(now)||a?.approved!==true||(!isV2Approval(a)&&a.requestId!==CONTROLLED_REQUEST_ID)||
     a.propertyId!==PROPERTY_ID||a.checkIn!==TEST_BOOKING.checkIn||
     a.checkOut!==TEST_BOOKING.checkOut||a.guests!==TEST_BOOKING.guests||
     a.accountId!==TEST_BOOKING.accountId||a.listingId!==TEST_BOOKING.listingId||
@@ -36,6 +39,7 @@ export function assertControlledApproval(a,now){
     a.attemptId===a.claimToken||
     !(Date.parse(a.quoteExpiresAt)>now))
    throw Error("controlled_approval_invalid");
+ if(isV2Approval(a))assertV2Identity(a);
  const issued=Date.parse(a.issuedAt),expires=Date.parse(a.expiresAt);
  if(!Number.isFinite(issued)||!Number.isFinite(expires)||issued>now||
     expires<=now||expires<=issued||expires-issued>300000||
@@ -44,13 +48,15 @@ export function assertControlledApproval(a,now){
 }
 export async function verifyControlledProvenance({db,approval:a,record,quote,now,claimed=false}){
  assertControlledApproval(a,now);
- const audit=await db.prepare(READ_QUOTE_SQL).bind(QUOTE_TEST_KEY).first();
- if(audit?.test_key!==QUOTE_TEST_KEY||audit.state!=="verified"||
+ const key=isV2Approval(a)?V2_ID.testKey:QUOTE_TEST_KEY;
+ const audit=await db.prepare(READ_QUOTE_SQL).bind(key).first();
+ if(isV2Approval(a)&&(audit?.run_id!==V2_ID.sourceRun||audit?.commit_sha!==V2_ID.sourceCommit))throw Error("v2_source_provenance_invalid");
+ if(audit?.test_key!==key||audit.state!=="verified"||
     audit.quote_id!==a.quoteId||audit.quote_expires_at!==a.quoteExpiresAt||
     audit.rate_plan_id!==a.ratePlanId||audit.currency!==a.currency||
     audit.total_cents!==a.totalCents)
    throw Error("controlled_quote_audit_mismatch");
- const expected={request_id:CONTROLLED_REQUEST_ID,property_id:PROPERTY_ID,
+ const expected={request_id:a.requestId,property_id:PROPERTY_ID,
    guest_name:"Zyen Test",guest_email:a.guestEmail,guest_phone:a.guestPhone,
    check_in:a.checkIn,check_out:a.checkOut,guests:a.guests,
    quote_total_cents:a.totalCents,quote_currency:a.currency,

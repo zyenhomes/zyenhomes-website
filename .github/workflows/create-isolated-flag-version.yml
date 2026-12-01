@@ -1259,3 +1259,18 @@ jobs:
         run: |
           node scripts/validate-v2-quote-registration.mjs
           node scripts/validate-v2-inquiry-preparation.mjs
+
+  validate_v2_executable_wiring:
+    # Live execution intentionally disabled; offline CI exercises adapters only.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scripts/validate-v2-executable-wiring.mjs
