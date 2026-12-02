@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createIsolatedPrivacyRecovery } from "./isolated-privacy-recovery.mjs";
 import { createIsolatedPrivacySettings } from "./isolated-privacy-settings.mjs";
 import { TARGET } from "./nonblocking-upload-preflight.mjs";
 
@@ -22,7 +26,8 @@ function fixture() {
     assert.ok([prefix + "/script-settings", prefix + "/settings"].includes(url));
     calls.push([options.method, url.slice(prefix.length)]);
     if (options.method === "PATCH") {
-      assert.ok(checkpoint);
+      if (state.beforePatch) await state.beforePatch();
+      else assert.ok(checkpoint);
       assert.equal(url, prefix + "/script-settings");
       assert.deepEqual(Object.keys(JSON.parse(options.body)), ["observability"]);
       const next = JSON.parse(options.body).observability;
@@ -38,7 +43,7 @@ function fixture() {
     }
     const result = url.endsWith("/script-settings")
       ? { observability: current, tail_consumers: state.scriptTails, logpush: false }
-      : { tail_consumers: current.enabled ? state.tails : state.activeTails, bindings: [{ text: "private binding" }] };
+      : { observability: state.versionObservability ?? current, tail_consumers: current.enabled ? state.tails : state.activeTails, bindings: [{ text: "private binding" }] };
     return { ok: true, json: async () => ({ success: true, result: structuredClone(result) }) };
   };
   const client = () => createIsolatedPrivacySettings({ accountId, request });
@@ -69,6 +74,7 @@ function fixture() {
 
 for (const tails of [undefined, null, {}, [{ service: "test-tail" }]]) {
   const f = fixture();
+  f.state.scriptTails = null;
   f.state.tails = tails;
   await assert.rejects(f.temporarilyDisable({
     saveCheckpoint: f.saveCheckpoint, operation: assert.fail
@@ -80,10 +86,29 @@ for (const tails of [undefined, null, {}, [{ service: "test-tail" }]]) {
 {
   const f = fixture();
   f.state.scriptTails = null;
+  await f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: async () => assert.deepEqual(f.current(), disabled)
+  });
+  assert.deepEqual(f.current(), baseline);
+  assert.equal(f.patches(), 2);
+}
+
+for (const scriptTails of [undefined, {}, [{ service: "test-tail" }]]) {
+  const f = fixture();
+  f.state.scriptTails = scriptTails;
   await assert.rejects(f.temporarilyDisable({
     saveCheckpoint: f.saveCheckpoint, operation: assert.fail
   }), /tail_unverified/);
   assert.equal(f.patches(), 0);
+}
+
+{
+  const f = fixture();
+  f.state.versionObservability = baseline;
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /settings_changed/);
+  assert.deepEqual(f.current(), baseline);
 }
 
 {
@@ -144,4 +169,49 @@ for (const tails of [undefined, null, {}, [{ service: "test-tail" }]]) {
   assert.equal(f.patches(), 4);
 }
 
-console.log("PASS: isolated settings scope, dual tail checks, durable checkpoint contract, automatic and independent recovery");
+
+{
+  const f = fixture();
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint,
+    operation: async () => { f.state.versionObservability = disabled; }
+  }), /independent_recovery_required/);
+  assert.deepEqual(f.current(), baseline);
+  await assert.rejects(f.client().restore(f.checkpoint()), /restore_unverified/);
+  f.state.versionObservability = baseline;
+  await f.client().restore(f.checkpoint());
+  assert.equal(f.patches(), 2);
+}
+
+{
+  const directory = await mkdtemp(join(tmpdir(), "isolated-privacy-"));
+  try {
+    const f = fixture();
+    f.state.scriptTails = null;
+    const openRecovery = () => createIsolatedPrivacyRecovery({ directory, accountId, settings: f.client() });
+    f.state.beforePatch = async () => {
+      const entries = await readdir(directory);
+      assert.equal(entries.length, 1);
+      assert.ok(entries[0].endsWith(".json"));
+    };
+
+    f.state.rejectRestore = true;
+    await assert.rejects(openRecovery().exercise("100"), /independent_recovery_required/);
+    assert.deepEqual(f.current(), disabled);
+    assert.equal((await readdir(directory)).length, 1);
+    await assert.rejects(openRecovery().recover("101"), /checkpoint_run_mismatch/);
+    await assert.rejects(openRecovery().exercise("101"), /checkpoint_pending/);
+    assert.equal(f.patches(), 3);
+    f.state.rejectRestore = false;
+    assert.equal(await openRecovery().recover("100"), true);
+    assert.deepEqual(f.current(), baseline);
+    assert.deepEqual(await readdir(directory), []);
+    assert.equal(await openRecovery().recover("100"), false);
+    assert.deepEqual(await openRecovery().exercise("102"), { privacyVerified: true });
+    assert.deepEqual(await readdir(directory), []);
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+}
+
+console.log("PASS: paired tail checks, privacy readback, durable checkpoint, automatic restoration and independent recovery");

@@ -19,6 +19,12 @@ function requireRestorableBaseline(settings) {
   return obs;
 }
 
+function hasSameLoggingFlags(actual, expected) {
+  return actual?.enabled === expected.enabled &&
+    actual.logs?.enabled === expected.logs.enabled &&
+    actual.logs?.invocation_logs === expected.logs.invocation_logs;
+}
+
 function disabledObservability(baseline) {
   return {
     ...baseline,
@@ -54,11 +60,15 @@ export function createIsolatedPrivacySettings({ accountId, request }) {
   const read = () => settings(SCRIPT_SETTINGS_SUFFIX, "GET");
   const patch = observability => settings(SCRIPT_SETTINGS_SUFFIX, "PATCH", { observability });
 
+  const readBoth = () => Promise.all([read(), settings("/settings", "GET")]);
+
   async function verify() {
-    const [script, version] = await Promise.all([read(), settings("/settings", "GET")]);
-    requireEmptyTail(script);
+    const [script, version] = await readBoth();
     requireEmptyTail(version);
-    return script;
+    if (script.tail_consumers !== null) requireEmptyTail(script);
+    // Both reads are scoped to the same isolated Worker. An explicit null on the
+    // script endpoint is corroborated only by an explicit empty version list.
+    return { script: { ...script, tail_consumers: [] }, version };
   }
 
   // Run recovery under the same exclusive lock as apply. Use the trusted checkpoint
@@ -69,8 +79,14 @@ export function createIsolatedPrivacySettings({ accountId, request }) {
     const baseline = requireRestorableBaseline({
       observability: checkpoint.observability, logpush: false, tail_consumers: []
     });
-    const current = (await read()).observability;
-    if (isDeepStrictEqual(current, baseline)) return;
+    const [currentScript, currentVersion] = await readBoth();
+    const current = currentScript.observability;
+    if (isDeepStrictEqual(current, baseline)) {
+      if (!hasSameLoggingFlags(currentVersion.observability, baseline)) {
+        throw Error("isolated_privacy_restore_unverified");
+      }
+      return;
+    }
     if (!isDeepStrictEqual(current, disabledObservability(baseline))) {
       throw Error("isolated_privacy_recovery_conflict");
     }
@@ -80,7 +96,9 @@ export function createIsolatedPrivacySettings({ accountId, request }) {
     } catch {
       // Confirm the effect independently below.
     }
-    if (!isDeepStrictEqual((await read()).observability, baseline)) {
+    const [restoredScript, restoredVersion] = await readBoth();
+    if (!isDeepStrictEqual(restoredScript.observability, baseline) ||
+        !hasSameLoggingFlags(restoredVersion.observability, baseline)) {
       throw Error("isolated_privacy_restore_unverified");
     }
   }
@@ -89,20 +107,21 @@ export function createIsolatedPrivacySettings({ accountId, request }) {
     if (typeof saveCheckpoint !== "function" || typeof operation !== "function") {
       throw Error("isolated_privacy_callbacks_required");
     }
-    const baseline = requireRestorableBaseline(await verify());
+    const baseline = requireRestorableBaseline((await verify()).script);
     const checkpoint = { schema: 1, accountId, target: TARGET, observability: structuredClone(baseline) };
     const disabled = disabledObservability(baseline);
     // The caller must durably persist the checkpoint outside the runner before returning.
     await saveCheckpoint(structuredClone(checkpoint));
-    if (!isDeepStrictEqual((await verify()).observability, baseline)) {
+    if (!isDeepStrictEqual((await verify()).script.observability, baseline)) {
       throw Error("isolated_privacy_baseline_changed");
     }
 
     try {
       if (!isDeepStrictEqual(baseline, disabled)) await patch(disabled);
-      const active = await verify();
-      verifyHandoffPrivacy(active);
-      if (!isDeepStrictEqual(active.observability, disabled)) {
+      const { script, version } = await verify();
+      verifyHandoffPrivacy(script);
+      if (!isDeepStrictEqual(script.observability, disabled) ||
+          !hasSameLoggingFlags(version.observability, disabled)) {
         throw Error("isolated_privacy_settings_changed");
       }
       return await operation();

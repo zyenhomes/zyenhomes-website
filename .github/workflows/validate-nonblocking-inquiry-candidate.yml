@@ -5,6 +5,7 @@ on:
       - 'cloudflare/guesty-nonblocking-*.js'
       - 'scripts/validate-nonblocking-*.mjs'
       - 'scripts/isolated-privacy-settings.mjs'
+      - 'scripts/isolated-privacy-recovery.mjs'
       - 'scripts/validate-isolated-privacy-settings.mjs'
       - 'scripts/controlled-guesty-quote.mjs'
       - 'scripts/validate-controlled-guesty-quote-offline.mjs'
