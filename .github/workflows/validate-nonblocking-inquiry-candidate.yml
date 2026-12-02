@@ -6,6 +6,8 @@ on:
       - 'scripts/validate-nonblocking-*.mjs'
       - 'scripts/isolated-privacy-settings.mjs'
       - 'scripts/isolated-privacy-recovery.mjs'
+      - 'scripts/isolated-privacy-github-store.mjs'
+      - 'scripts/validate-isolated-privacy-github-store.mjs'
       - 'scripts/validate-isolated-privacy-settings.mjs'
       - 'scripts/controlled-guesty-quote.mjs'
       - 'scripts/validate-controlled-guesty-quote-offline.mjs'
@@ -75,6 +77,7 @@ jobs:
           node scripts/validate-v2-handoff-release.mjs
           node scripts/validate-v2-privacy-diagnostic.mjs
           node scripts/validate-isolated-privacy-settings.mjs
+          node scripts/validate-isolated-privacy-github-store.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs

@@ -44,6 +44,26 @@ export function createIsolatedPrivacyRecovery({ directory, accountId, settings }
     }
   }
 
+  async function load() {
+    let record;
+    try {
+      record = JSON.parse(await readFile(active, "utf8"));
+    } catch (error) {
+      if (error.code === "ENOENT") return null;
+      throw Error("isolated_privacy_checkpoint_unreadable");
+    }
+    return record;
+  }
+
+  async function clear() {
+    await unlink(active);
+    await syncDirectory();
+  }
+
+  return createPrivacyRecovery({ settings, store: { save, load, clear } });
+}
+
+export function createPrivacyRecovery({ settings, store }) {
   function validateRun(runId) {
     if (typeof runId !== "string" || !/^[1-9][0-9]{0,19}$/.test(runId)) {
       throw Error("isolated_privacy_run_invalid");
@@ -52,24 +72,18 @@ export function createIsolatedPrivacyRecovery({ directory, accountId, settings }
 
   async function recover(runId) {
     validateRun(runId);
-    let record;
-    try {
-      record = JSON.parse(await readFile(active, "utf8"));
-    } catch (error) {
-      if (error.code === "ENOENT") return false;
-      throw Error("isolated_privacy_checkpoint_unreadable");
-    }
+    const record = await store.load();
+    if (record === null) return false;
     if (record?.runId !== runId) throw Error("isolated_privacy_checkpoint_run_mismatch");
     await settings.restore(record.checkpoint);
-    await unlink(active);
-    await syncDirectory();
+    await store.clear(record);
     return true;
   }
 
   async function exercise(runId) {
     validateRun(runId);
     const report = await settings.temporarilyDisable({
-      saveCheckpoint: checkpoint => save(runId, checkpoint),
+      saveCheckpoint: checkpoint => store.save(runId, checkpoint),
       operation: async () => ({ privacyVerified: true })
     });
     if (!await recover(runId)) throw Error("isolated_privacy_checkpoint_missing");
