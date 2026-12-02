@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import {verifyHandoffPrivacy,maskGitHubToken} from "./v2-handoff-privacy.mjs";
+import {freshFlags,pinnedUploadPlan} from "./v2-pinned-builds.mjs";
+import {V2_ID} from "./v2-inquiry-identity.mjs";
+import {makeEphemeralInvocation} from "./v2-github-ephemeral-invocation.mjs";
+import {buildControlledApproval} from "./controlled-inquiry-invocation.mjs";
+import {runV2Sequence} from "./wire-v2-inquiry.mjs";
+const settings={observability:{enabled:false,logs:{enabled:false},traces:{enabled:false}},tail_consumers:[],logpush:[]};
+assert.equal(verifyHandoffPrivacy(settings),true);
+for(const patch of [{observability:undefined},{observability:{enabled:false}},{tail_consumers:[{}]},{logpush:undefined},{logpush:[{}]}])assert.throws(()=>verifyHandoffPrivacy({...settings,...patch}));
+const now=Date.parse(V2_ID.expiresAt)-3600000,start=new Date(now-1000).toISOString(),cutoff=new Date(now+899000).toISOString();
+assert.equal(freshFlags({mode:"inquiry",start,cutoff,now:now-2000,handoff:true}).GUESTY_V2_AUTH_MODE,"github_ephemeral");
+assert.throws(()=>pinnedUploadPlan({mode:"inquiry",handoff:true}),{message:"v2_handoff_artifact_not_pinned"});
+const approval=buildControlledApproval({record:V2_ID,expectedQuoteId:V2_ID.quoteId,expectedRatePlanId:V2_ID.ratePlanId,expectedTotalCents:V2_ID.totalCents,requestId:V2_ID.requestId,guest:{email:"test@example.invalid",phone:"+14165550100"},runId:"123",deadline:cutoff,now});
+const token="fixture-access-token-123456",trace=[];let masked=false;
+const invoke=makeEphemeralInvocation({env:{GUESTY_OPEN_API_CLIENT_ID:"fixture",GUESTY_OPEN_API_CLIENT_SECRET:"fixture"},approval,workerToken:"x".repeat(64),clock:()=>now,enabled:true,mask:t=>maskGitHubToken(t,line=>{assert.equal(line,"::add-mask::"+token);masked=true;}),beforeSend:async()=>{assert.equal(masked,true);throw Error("privacy changed")},transport:async(url,o)=>{trace.push("oauth");assert.ok(url.endsWith("/oauth2/token"));return {ok:true,json:async()=>({access_token:token,expires_in:3600})}}});
+await assert.rejects(()=>runV2Sequence({deploy:async()=>trace.push("deploy"),invoke,restore:async()=>trace.push("restore"),verifyDisabled:async()=>true}));assert.deepEqual(trace,["deploy","oauth","restore"]);assert.equal(masked,true);
+console.log("PASS: explicit privacy gate, token masking before send, failed preflight restores without invocation, new artifact unpinned");

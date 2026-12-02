@@ -1,3 +1,5 @@
+import {makeEphemeralInvocation} from "./v2-github-ephemeral-invocation.mjs";
+import {verifyHandoffPrivacy,maskGitHubToken} from "./v2-handoff-privacy.mjs";
 // Combined inquiry release. Exactly one version upload and one authenticated Worker invocation.
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -46,17 +48,20 @@ export async function executeInquiryNow({env,head,transport,clock=Date.now,sleep
  if(prior.ref!==PREVIOUS_INQUIRY_CLAIM||prior.object?.sha!=="de201c786f07ab9dbb7eb783b033ae22254bb736"||prior.object?.type!=="commit"||failed.head_sha!==prior.object.sha||failed.conclusion!=="failure")throw Error("v2_prior_inquiry_provenance_invalid");
  const corrected=await gh("/git/ref/"+CORRECTED_INQUIRY_CLAIM.slice(5)),failedCorrected=await gh("/actions/runs/46786311225");
  if(corrected.ref!==CORRECTED_INQUIRY_CLAIM||corrected.object?.sha!=="8203c420abfa574e5c77853edc31ec877fc5420e"||corrected.object?.type!=="commit"||failedCorrected.head_sha!==corrected.object.sha||failedCorrected.conclusion!=="failure")throw Error("v2_corrected_inquiry_provenance_invalid");
+ const stable=await gh("/git/ref/"+INQUIRY_CLAIM.slice(5)),failedStable=await gh("/actions/runs/46790450144");
+ if(stable.ref!==INQUIRY_CLAIM||stable.object?.sha!=="f1dc170d5060e4d1112202c06bcaafd11698c387"||stable.object?.type!=="commit"||failedStable.head_sha!==stable.object.sha||failedStable.conclusion!=="failure")throw Error("v2_stable_inquiry_provenance_invalid");
  await verifyProtectedTag({transport,token:env.GITHUB_TOKEN});
  const account=env.CLOUDFLARE_ACCOUNT_ID,uploadToken=env.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN;
  const cf=makeCloudflareV2({account,token:uploadToken,transport,clock}),base="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers";
  const get=async url=>{const r=await transport(url,{method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+uploadToken,Accept:"application/json"}});if(!r.ok)throw Error("v2_metadata_failed");const j=await r.json();if(j.success!==true||!j.result)throw Error("v2_metadata_failed");return j.result};
+ verifyHandoffPrivacy(await get(base+"/scripts/"+TARGET+"/settings"));
  const before=await cf.traffic();if(before.version!==DISABLED_ACTIVE)throw Error("v2_active_mismatch");
  await cf.metadata();await cf.verifyRestore();const record=await cf.readback({ratePlanId:V2_ID.ratePlanId,guest});
  console.log("PASS: independent database readback, pending record, zero inquiry attempts");
  const pin=BUILDS.inquiry,dir=env.V2_BUILD_DIR,receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8")),bundle=readFileSync(join(dir,"bundle",pin.entry));
  const source=await get(base+"/scripts/"+TARGET+"/versions/"+SECRET_SOURCE);
  const now=clock(),{start,cutoff}=immediateWindow(now);
- const plan=pinnedUploadPlan({mode:"inquiry",bundle,receipt,account,secretSource:{version:source.id,bindings:source.resources?.bindings,activeVersion:before.version,traffic:100},start,cutoff,now});
+ const plan=pinnedUploadPlan({handoff:true,mode:"inquiry",bundle,receipt,account,secretSource:{version:source.id,bindings:source.resources?.bindings,activeVersion:before.version,traffic:100},start,cutoff,now});
  if(JSON.stringify(await cf.traffic())!==JSON.stringify(before))throw Error("v2_traffic_changed");
  await cf.readback({ratePlanId:V2_ID.ratePlanId,guest});
  authorizeInquiry({env,head,now:clock()});await claimInquiryRelease({head,token:env.GITHUB_TOKEN,transport});
@@ -67,13 +72,13 @@ export async function executeInquiryNow({env,head,transport,clock=Date.now,sleep
  if(JSON.stringify(await cf.traffic())!==JSON.stringify(before))throw Error("v2_traffic_changed");
  console.log(JSON.stringify({candidate:uploaded.candidate,checksum:uploaded.checksum,start,cutoff,deployed:false}));
  const wait=Date.parse(start)-clock();if(wait>120000)throw Error("v2_clock_invalid");if(wait>0)await sleep(wait+100);
- const flags=freshFlags({mode:"inquiry",start,cutoff,now:Date.parse(start)-1});
+ const flags=freshFlags({handoff:true,mode:"inquiry",start,cutoff,now:Date.parse(start)-1});
  if(clock()<Date.parse(start)||clock()+360000>=Date.parse(cutoff))throw Error("v2_execution_window_invalid");
  const operations=cf.operations({candidate,checksum:pin.checksum,flags,guest,ratePlanId:V2_ID.ratePlanId,inquiryToken:token,runtimeTransport:transport,mode:"inquiry"});
  const result=await runV2Sequence({...operations,invoke:async()=>{
  const approval=buildControlledApproval({record:{...record,expiresAt:record.expiry},expectedQuoteId:V2_ID.quoteId,expectedRatePlanId:V2_ID.ratePlanId,expectedTotalCents:V2_ID.totalCents,requestId:V2_ID.requestId,guest,runId:env.GITHUB_RUN_ID,deadline:cutoff,now:clock()});
  await operations.verifyBeforeInvocation();
- let result;try{result=await invokeControlledInquiry({approval,token,transport,deadline:cutoff,now:clock});}catch(e){console.log("Inquiry invocation did not reconcile; no retry. "+(typeof e.message==="string"&&/^controlled_invocation_[a-z_]+(?::[0-9]+:[a-zA-Z0-9_]+)?$/.test(e.message)?e.message:"unclassified"));throw Error("v2_inquiry_uncertain_do_not_retry")}
+ let result;try{result=await makeEphemeralInvocation({env,approval,workerToken:token,transport,clock,mask:maskGitHubToken,beforeSend:async()=>{verifyHandoffPrivacy(await get(base+"/scripts/"+TARGET+"/settings"));await operations.verifyBeforeInvocation();}})();}catch(e){console.log("Inquiry invocation did not reconcile; no retry. "+(typeof e.message==="string"&&/^controlled_invocation_[a-z_]+(?::[0-9]+:[a-zA-Z0-9_]+)?$/.test(e.message)?e.message:"unclassified"));throw Error("v2_inquiry_uncertain_do_not_retry")}
  const db=cf.binding();
  const audit=verifyInquiryAudit({record:await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(V2_ID.requestId).first(),attempts:(await db.prepare("SELECT attempt_id,request_id,claim_token,outcome,guesty_reference,completed_at FROM guesty_inquiry_sync_attempts WHERE request_id=?").bind(V2_ID.requestId).all()).results,approval});
  return {...result,...audit};
