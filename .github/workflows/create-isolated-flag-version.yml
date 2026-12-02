@@ -1603,7 +1603,7 @@ jobs:
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
 
   inspect_isolated_oauth_probe_bindings:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == format('INSPECT_ISOLATED_OAUTH_PROBE_BINDINGS {0}', github.sha) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && (inputs.confirmation == format('INSPECT_ISOLATED_OAUTH_PROBE_BINDINGS {0}', github.sha) || (github.run_attempt == '1' && inputs.confirmation == format('INSPECT_ISOLATED_OAUTH_PROBE_METADATA {0} ba9f4b6d-aa3e-4aa2-8f68-c983377c372e', github.sha))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
