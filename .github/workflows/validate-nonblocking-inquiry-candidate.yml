@@ -5,6 +5,8 @@ on:
       - 'cloudflare/guesty-nonblocking-*.js'
       - 'scripts/validate-nonblocking-*.mjs'
       - 'scripts/isolated-privacy-settings.mjs'
+      - 'scripts/run-isolated-privacy-exercise.mjs'
+      - 'scripts/validate-isolated-privacy-exercise-wiring.mjs'
       - 'scripts/isolated-privacy-recovery.mjs'
       - 'scripts/isolated-privacy-github-store.mjs'
       - 'scripts/validate-isolated-privacy-github-store.mjs'
@@ -78,6 +80,7 @@ jobs:
           node scripts/validate-v2-privacy-diagnostic.mjs
           node scripts/validate-isolated-privacy-settings.mjs
           node scripts/validate-isolated-privacy-github-store.mjs
+          node scripts/validate-isolated-privacy-exercise-wiring.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs
