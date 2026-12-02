@@ -8,7 +8,7 @@ on:
 permissions: {}
 jobs:
   write_checkpoint:
-    if: ${{ github.repository == 'zyenhomes/zyenhomes-website' && github.event.pull_request.number == 214 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fast-track/nonblocking-inquiry' && github.run_attempt == 1 }}
+    if: ${{ github.event.pull_request.head.sha == 'deef9bb7b2ec021d7a9df1365a8b2c86f8d88bdc' && github.repository == 'zyenhomes/zyenhomes-website' && github.event.pull_request.number == 214 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fast-track/nonblocking-inquiry' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
