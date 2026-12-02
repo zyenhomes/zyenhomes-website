@@ -57,6 +57,6 @@ await assert.rejects(fixture("restore").run(), /baseline_unverified/);
 await assert.rejects(fixture(null, start - 600_001).run(), /outside_dispatch_window/);
 
 const workflow = readFileSync(".github/workflows/create-isolated-flag-version.yml", "utf8");
-assert.match(workflow, /run_isolated_oauth_probe:[\s\S]*?if: \$\{\{ false &&/);
-assert.match(workflow, /recover_isolated_oauth_probe:[\s\S]*?if: \$\{\{ always\(\) && false &&/);
-console.log("PASS: exact candidate approval, short execution window, one invocation, verified rollback and disabled gates");
+assert.match(workflow, /run_isolated_oauth_probe:[\s\S]*?if: \$\{\{ github\.event_name/);
+assert.match(workflow, /recover_isolated_oauth_probe:[\s\S]*?if: \$\{\{ always\(\) && github\.event_name/);
+console.log("PASS: exact candidate approval, short execution window, one invocation, verified rollback and manual gates");

@@ -1574,9 +1574,9 @@ jobs:
     uses: ./.github/workflows/validate-v2-restricted-builds.yml
 
   recover_isolated_oauth_probe:
-    # Disabled pending candidate-specific approval.
+    # Candidate-specific manual recovery or fallback after an approved failed run.
     needs: run_isolated_oauth_probe
-    if: ${{ always() && false && github.event_name == 'workflow_dispatch' &&
+    if: ${{ always() && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           (startsWith(inputs.confirmation, format('RECOVER_ISOLATED_OAUTH_PROBE {0} ', github.sha)) ||
            (startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) &&
@@ -1703,8 +1703,8 @@ jobs:
         run: node scripts/upload-isolated-oauth-probe.mjs "$RUNNER_TEMP/oauth-probe/bundle/guesty-isolated-oauth-probe-worker.js"
 
   run_isolated_oauth_probe:
-    # Disabled until candidate-specific activation, invocation and recovery approval.
-    if: ${{ false && github.event_name == 'workflow_dispatch' &&
+    # Candidate-specific manual activation and one auth-only invocation.
+    if: ${{ github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           github.run_attempt == '1' &&
           startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
