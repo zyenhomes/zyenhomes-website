@@ -5,6 +5,10 @@ on:
       - 'cloudflare/**'
       - 'scripts/**'
       - '.github/workflows/validate-v2-restricted-builds.yml'
+  push:
+    branches: ['fast-track/nonblocking-inquiry']
+    paths:
+      - '.github/workflows/validate-v2-restricted-builds.yml'
 permissions:
   contents: read
 jobs:
@@ -15,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -37,3 +41,32 @@ jobs:
           for mode in registration inquiry; do
             node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/v2-$mode" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" "$mode"
           done
+      - name: Build and verify repeatable Worker OAuth inquiry artifact
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          for suffix in first second; do
+            node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/v2-worker-oauth-$suffix" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" inquiry-worker-oauth
+          done
+          node --input-type=module - "$RUNNER_TEMP" "$head" <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { join } from "node:path";
+          const [, , directory, head] = process.argv;
+          const receipt = path => JSON.parse(readFileSync(join(directory, path, "build-receipt.json")));
+          const first = receipt("v2-worker-oauth-first");
+          const second = receipt("v2-worker-oauth-second");
+          assert.deepEqual(first, second);
+          assert.equal(first.head, head);
+          assert.equal(first.mode, "inquiry-worker-oauth");
+          assert.equal(first.flags.GUESTY_V2_AUTH_MODE, "worker_oauth");
+          assert.equal(first.hashes["cloudflare/guesty-v2-ephemeral-auth.js"], undefined);
+          assert.equal(first.uploadAuthorized, false);
+          assert.equal(first.deployAuthorized, false);
+          assert.match(first.checksum, /^[a-f0-9]{64}$/);
+          assert.ok(Number.isSafeInteger(first.byteLength) && first.byteLength > 0);
+          console.log(JSON.stringify({ head, workerOAuth: true, checksum: first.checksum,
+            byteLength: first.byteLength, uploadAuthorized: false, deployAuthorized: false }));
+          NODE
