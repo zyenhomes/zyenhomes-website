@@ -1429,8 +1429,8 @@ jobs:
         run: node scripts/execute-v2-registration-now.mjs
 
   execute_v2_inquiry_now:
-    # Corrected artifact only, separate one-time claim; historical marker preserved.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('INQUIRE_V2_CORRECTED {0} 796d1198212642901c7d403ce12297234af89dcfb63efe5e2312365f110ab80e', github.sha) }}
+    # Corrected authorization consumed in run 46786311225; execution closed.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     environment: guesty-webhook-activation

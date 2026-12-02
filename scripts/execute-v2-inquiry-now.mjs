@@ -14,7 +14,7 @@ import {immediateWindow} from "./execute-v2-registration-now.mjs";
 import {buildControlledApproval,invokeControlledInquiry} from "./controlled-inquiry-invocation.mjs";
 import {runV2Sequence} from "./wire-v2-inquiry.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
-export const INQUIRY_ENABLED=true;
+export const INQUIRY_ENABLED=false;
 export const REG_RUN="46770122472",REG_COMMIT="1d34c7a442ea866b3337e7b9bea7a56ff21f0dfa",REG_VERSION="d968a783-2767-4b0b-adf0-f4715a638bc9";
 export const PREVIOUS_INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-execute-6b0ecf1f2d8983b0d82521ed-consumed";
 export const INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-corrected-8b4779d-6b0ecf1f2d8983b0d82521ed-consumed";
@@ -69,6 +69,7 @@ export async function executeInquiryNow({env,head,transport,clock=Date.now,sleep
  const operations=cf.operations({candidate,checksum:pin.checksum,flags,guest,ratePlanId:V2_ID.ratePlanId,inquiryToken:token,runtimeTransport:transport,mode:"inquiry"});
  const result=await runV2Sequence({...operations,invoke:async()=>{
  const approval=buildControlledApproval({record:{...record,expiresAt:record.expiry},expectedQuoteId:V2_ID.quoteId,expectedRatePlanId:V2_ID.ratePlanId,expectedTotalCents:V2_ID.totalCents,requestId:V2_ID.requestId,guest,runId:env.GITHUB_RUN_ID,deadline:cutoff,now:clock()});
+ await operations.verifyBeforeInvocation();
  let result;try{result=await invokeControlledInquiry({approval,token,transport,deadline:cutoff,now:clock});}catch(e){console.log("Inquiry invocation did not reconcile; no retry. "+(typeof e.message==="string"&&/^controlled_invocation_[a-z_]+(?::[0-9]+:[a-zA-Z0-9_]+)?$/.test(e.message)?e.message:"unclassified"));throw Error("v2_inquiry_uncertain_do_not_retry")}
  const db=cf.binding();
  const audit=verifyInquiryAudit({record:await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(V2_ID.requestId).first(),attempts:(await db.prepare("SELECT attempt_id,request_id,claim_token,outcome,guesty_reference,completed_at FROM guesty_inquiry_sync_attempts WHERE request_id=?").bind(V2_ID.requestId).all()).results,approval});
