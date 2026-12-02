@@ -17,15 +17,17 @@ export function createProtectedOAuthProbeAdapters({
   transport, clock = Date.now
 }) {
   const from = Date.parse(start), until = Date.parse(cutoff);
+  const fields = [plan?.source, plan?.checksum, candidate, start, cutoff].join(" ");
+  const recoveryOnly = approval === "RECOVER_ISOLATED_OAUTH_PROBE " + fields;
   if (!/^[a-f0-9]{32}$/.test(account ?? "") || !isVersion(candidate) || candidate === DISABLED_ACTIVE ||
       !/^[a-f0-9]{40}$/.test(plan?.source ?? "") || !isSha(plan?.checksum) ||
       plan.worker !== TARGET || plan.baselineVersion !== DISABLED_ACTIVE ||
       plan.claimRef !== "refs/tags/isolated-oauth-probe-" + plan.source + "-" + plan.checksum ||
       !Number.isFinite(from) || !Number.isFinite(until) || new Date(from).toISOString() !== start ||
       new Date(until).toISOString() !== cutoff || until <= from || until - from > 120_000 ||
-      approval !== ["PROBE_ISOLATED_OAUTH", plan.source, plan.checksum, candidate, start, cutoff].join(" ") ||
-      typeof transport !== "function" || !githubToken || !cloudflareToken ||
-      !/^[A-Za-z0-9_-]{48,256}$/.test(ingressToken ?? "")) {
+      typeof transport !== "function" || !cloudflareToken ||
+      (!recoveryOnly && (approval !== "PROBE_ISOLATED_OAUTH " + fields || !githubToken ||
+        !/^[A-Za-z0-9_-]{48,256}$/.test(ingressToken ?? "")))) {
     throw Error("oauth_probe_adapter_not_authorized");
   }
 
@@ -102,18 +104,32 @@ export function createProtectedOAuthProbeAdapters({
     if (!(from <= now && now + 20_000 < until)) throw Error("oauth_probe_window_closed");
   }
 
+  async function restore(worker, version) {
+    if (worker !== TARGET || version !== DISABLED_ACTIVE) throw Error("oauth_probe_restore_denied");
+    const active = await traffic();
+    if (active === DISABLED_ACTIVE) return;
+    if (active !== candidate) throw Error("oauth_probe_restore_conflict");
+    await verifyCandidate();
+    await verifyBaseline();
+    if (await traffic() !== candidate) throw Error("oauth_probe_restore_conflict");
+    await setTraffic(DISABLED_ACTIVE);
+  }
+
+  async function readDeployment(worker) {
+    if (worker !== TARGET) throw Error("oauth_probe_wrong_target");
+    const version = await traffic();
+    if (version === DISABLED_ACTIVE) await verifyBaseline();
+    return { version, percent: 100, probeEnabled: version !== DISABLED_ACTIVE };
+  }
+  if (recoveryOnly) return { readDeployment, restore };
+
   let claimAttempted = false;
   let claimed = false;
   let activationAttempted = false;
   let activated = false;
   let invoked = false;
   return {
-    async readDeployment(worker) {
-      if (worker !== TARGET) throw Error("oauth_probe_wrong_target");
-      const version = await traffic();
-      if (version === DISABLED_ACTIVE) await verifyBaseline();
-      return { version, percent: 100, probeEnabled: version !== DISABLED_ACTIVE };
-    },
+    readDeployment,
     async claimOnce(ref, source) {
       if (claimAttempted || ref !== plan.claimRef || source !== plan.source) return false;
       requireWindow();
@@ -155,14 +171,6 @@ export function createProtectedOAuthProbeAdapters({
         throw Error("oauth_probe_invocation_uncertain");
       }
     },
-    async restore(worker, version) {
-      if (worker !== TARGET || version !== DISABLED_ACTIVE) throw Error("oauth_probe_restore_denied");
-      const active = await traffic();
-      if (active === DISABLED_ACTIVE) return;
-      if (active !== candidate) throw Error("oauth_probe_restore_conflict");
-      await verifyBaseline();
-      if (await traffic() !== candidate) throw Error("oauth_probe_restore_conflict");
-      await setTraffic(DISABLED_ACTIVE);
-    }
+    restore
   };
 }

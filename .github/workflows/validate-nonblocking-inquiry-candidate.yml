@@ -9,6 +9,9 @@ on:
       - 'cloudflare/wrangler.isolated-oauth-probe.toml'
       - 'scripts/rehearse-isolated-oauth-probe.mjs'
       - 'scripts/isolated-oauth-probe-adapters.mjs'
+      - 'scripts/plan-isolated-oauth-probe-upload.mjs'
+      - 'scripts/recover-isolated-oauth-probe.mjs'
+      - 'scripts/validate-isolated-oauth-probe-upload-recovery.mjs'
       - 'scripts/validate-isolated-oauth-probe-adapters.mjs'
       - 'scripts/validate-isolated-oauth-probe-rehearsal.mjs'
       - 'scripts/validate-isolated-oauth-connectivity.mjs'
@@ -88,6 +91,7 @@ jobs:
           node scripts/validate-isolated-oauth-connectivity.mjs
           node scripts/validate-isolated-oauth-probe-rehearsal.mjs
           node scripts/validate-isolated-oauth-probe-adapters.mjs
+          node scripts/validate-isolated-oauth-probe-upload-recovery.mjs
           node scripts/validate-v2-runtime-stability.mjs
           node scripts/validate-v2-ephemeral-auth.mjs
           node scripts/validate-v2-handoff-release.mjs
