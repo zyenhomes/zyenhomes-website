@@ -67,7 +67,8 @@ assert.match(uploadJob, /if: \$\{\{ github\.event_name == 'workflow_dispatch'/);
 assert.match(uploadJob, /github\.run_attempt == '1'/);
 assert.match(uploadJob, /startsWith\(inputs\.confirmation, format\('UPLOAD_ISOLATED_OAUTH_PROBE/);
 assert.doesNotMatch(uploadJob, /ISOLATED_PRIVACY_RECOVERY_KEY|GUESTY_OPEN_API_CLIENT|PROBE_TOKEN:/);
-assert.match(job, /if: \$\{\{ false \}\}/);
+assert.match(job, /if: \$\{\{ always\(\) && false &&/);
+assert.match(job, /needs: run_isolated_oauth_probe/);
 assert.doesNotMatch(job, /GITHUB_TOKEN:|PROBE_TOKEN:|GUESTY_OPEN_API_CLIENT/);
 
 const uploadEnv = { ...env, GITHUB_RUN_ATTEMPT: "1", GITHUB_TOKEN: "fixture-github",

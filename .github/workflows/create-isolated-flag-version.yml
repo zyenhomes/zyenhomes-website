@@ -1574,8 +1574,13 @@ jobs:
     uses: ./.github/workflows/validate-v2-restricted-builds.yml
 
   recover_isolated_oauth_probe:
-    # Disabled until a reviewed candidate and an approved live probe need recovery.
-    if: ${{ false }}
+    # Disabled pending candidate-specific approval.
+    needs: run_isolated_oauth_probe
+    if: ${{ always() && false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          (startsWith(inputs.confirmation, format('RECOVER_ISOLATED_OAUTH_PROBE {0} ', github.sha)) ||
+           (startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) &&
+            (needs.run_isolated_oauth_probe.result == 'failure' || needs.run_isolated_oauth_probe.result == 'cancelled'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1696,3 +1701,32 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: node scripts/upload-isolated-oauth-probe.mjs "$RUNNER_TEMP/oauth-probe/bundle/guesty-isolated-oauth-probe-worker.js"
+
+  run_isolated_oauth_probe:
+    # Disabled until candidate-specific activation, invocation and recovery approval.
+    if: ${{ false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          github.run_attempt == '1' &&
+          startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/run-isolated-oauth-probe.mjs
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}

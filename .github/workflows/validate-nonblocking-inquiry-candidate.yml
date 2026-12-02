@@ -12,6 +12,8 @@ on:
       - 'scripts/plan-isolated-oauth-probe-upload.mjs'
       - 'scripts/upload-isolated-oauth-probe.mjs'
       - 'scripts/recover-isolated-oauth-probe.mjs'
+      - 'scripts/run-isolated-oauth-probe.mjs'
+      - 'scripts/validate-isolated-oauth-probe-run.mjs'
       - 'scripts/validate-isolated-oauth-probe-upload-recovery.mjs'
       - 'scripts/validate-isolated-oauth-probe-adapters.mjs'
       - 'scripts/validate-isolated-oauth-probe-rehearsal.mjs'
@@ -93,6 +95,7 @@ jobs:
           node scripts/validate-isolated-oauth-probe-rehearsal.mjs
           node scripts/validate-isolated-oauth-probe-adapters.mjs
           node scripts/validate-isolated-oauth-probe-upload-recovery.mjs
+          node scripts/validate-isolated-oauth-probe-run.mjs
           node scripts/validate-v2-runtime-stability.mjs
           node scripts/validate-v2-ephemeral-auth.mjs
           node scripts/validate-v2-handoff-release.mjs

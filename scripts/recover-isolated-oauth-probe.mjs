@@ -5,11 +5,15 @@ import { PROBE_SOURCE, PROBE_CHECKSUM } from "./plan-isolated-oauth-probe-upload
 import { TARGET } from "./nonblocking-upload-preflight.mjs";
 import { DISABLED_ACTIVE } from "./controlled-activation-release-plan.mjs";
 import { verifyRunnerPrivacy } from "./v2-handoff-privacy.mjs";
+import { authorizeIsolatedOAuthProbe } from "./run-isolated-oauth-probe.mjs";
 
 export async function recoverIsolatedOAuthProbe({ env, head, transport }) {
   verifyRunnerPrivacy(env);
-  const [command, authorizedHead, candidate, start, cutoff] = (env.APPROVAL ?? "").split(" ");
-  if (env.GITHUB_REPOSITORY !== "zyenhomes/zyenhomes-website" ||
+  const [command, authorizedHead, candidate, fourth, fifth, sixth] = (env.APPROVAL ?? "").split(" ");
+  const automatic = command === "RUN_ISOLATED_OAUTH_PROBE";
+  const [start, cutoff] = automatic ? [fifth, sixth] : [fourth, fifth];
+  if (automatic) authorizeIsolatedOAuthProbe({ env, head });
+  else if (env.GITHUB_REPOSITORY !== "zyenhomes/zyenhomes-website" ||
       env.GITHUB_REF !== "refs/heads/fast-track/nonblocking-inquiry" ||
       env.GITHUB_EVENT_NAME !== "workflow_dispatch" || env.GITHUB_SHA !== head ||
       !/^[a-f0-9]{40}$/.test(head ?? "") || authorizedHead !== head ||
@@ -24,7 +28,7 @@ export async function recoverIsolatedOAuthProbe({ env, head, transport }) {
   const adapters = createProtectedOAuthProbeAdapters({
     account: env.CLOUDFLARE_ACCOUNT_ID, cloudflareToken: env.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN,
     plan, candidate, start, cutoff, transport,
-    approval: [command, plan.source, plan.checksum, candidate, start, cutoff].join(" ")
+    approval: ["RECOVER_ISOLATED_OAUTH_PROBE", plan.source, plan.checksum, candidate, start, cutoff].join(" ")
   });
   try {
     await adapters.restore(TARGET, DISABLED_ACTIVE);
