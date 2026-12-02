@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { createIsolatedPrivacySettings } from "./isolated-privacy-settings.mjs";
+import { TARGET } from "./nonblocking-upload-preflight.mjs";
+
+const accountId = "b".repeat(32);
+const baseline = {
+  enabled: true, head_sampling_rate: 0.25,
+  logs: { enabled: true, invocation_logs: true, destinations: [], persist: true },
+  traces: { enabled: false, destinations: [] }
+};
+const disabled = { ...baseline, enabled: false, logs: { ...baseline.logs, enabled: false, invocation_logs: false } };
+const prefix = "https://api.cloudflare.com/client/v4/accounts/" + accountId + "/workers/scripts/" + TARGET;
+
+function fixture() {
+  let current = structuredClone(baseline);
+  let checkpoint;
+  const calls = [];
+  const state = { scriptTails: [], tails: [], activeTails: [], rejectRestore: false, loseApply: false, loseRestore: false };
+  const request = async (url, options) => {
+    assert.equal(options.redirect, "error");
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.ok([prefix + "/script-settings", prefix + "/settings"].includes(url));
+    calls.push([options.method, url.slice(prefix.length)]);
+    if (options.method === "PATCH") {
+      assert.ok(checkpoint);
+      assert.equal(url, prefix + "/script-settings");
+      assert.deepEqual(Object.keys(JSON.parse(options.body)), ["observability"]);
+      const next = JSON.parse(options.body).observability;
+      assert.deepEqual(next, next.enabled ? baseline : disabled);
+      if (next.enabled && state.rejectRestore) throw Error("private transport error");
+      current = next;
+      if ((!next.enabled && state.loseApply) || (next.enabled && state.loseRestore)) {
+        throw Error("private transport error");
+      }
+    } else {
+      assert.equal(options.method, "GET");
+      assert.equal(options.body, undefined);
+    }
+    const result = url.endsWith("/script-settings")
+      ? { observability: current, tail_consumers: state.scriptTails, logpush: false }
+      : { tail_consumers: current.enabled ? state.tails : state.activeTails, bindings: [{ text: "private binding" }] };
+    return { ok: true, json: async () => ({ success: true, result: structuredClone(result) }) };
+  };
+  const client = () => createIsolatedPrivacySettings({ accountId, request });
+  return {
+    ...client(), client, calls, state, checkpoint: () => checkpoint, current: () => current,
+    saveCheckpoint: async value => { checkpoint = value; },
+    change: value => { current = value; },
+    patches: () => calls.filter(([method]) => method === "PATCH").length
+  };
+}
+
+{
+  const f = fixture();
+  const result = await f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint,
+    operation: async () => {
+      assert.deepEqual(f.current(), disabled);
+      assert.deepEqual(f.calls.slice(-2), [["GET", "/script-settings"], ["GET", "/settings"]]);
+      f.state.loseRestore = true;
+      return "offline";
+    }
+  });
+  assert.equal(result, "offline");
+  assert.deepEqual(f.current(), baseline);
+  assert.deepEqual(f.checkpoint().observability, baseline);
+  assert.equal(f.patches(), 2);
+}
+
+for (const tails of [undefined, null, {}, [{ service: "test-tail" }]]) {
+  const f = fixture();
+  f.state.tails = tails;
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /tail_unverified/);
+  assert.equal(f.patches(), 0);
+  assert.equal(f.checkpoint(), undefined);
+}
+
+{
+  const f = fixture();
+  f.state.scriptTails = null;
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /tail_unverified/);
+  assert.equal(f.patches(), 0);
+}
+
+{
+  const f = fixture();
+  f.state.activeTails = [{ service: "test-tail" }];
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /tail_unverified/);
+  assert.deepEqual(f.current(), baseline);
+  assert.equal(f.patches(), 2);
+}
+
+{
+  const f = fixture();
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: async () => { throw Error("checkpoint unavailable"); }, operation: assert.fail
+  }), /checkpoint unavailable/);
+  assert.equal(f.patches(), 0);
+}
+
+{
+  const f = fixture();
+  f.state.loseApply = true;
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /settings_request_failed/);
+  assert.deepEqual(f.current(), baseline);
+  assert.equal(f.patches(), 2);
+}
+
+{
+  const f = fixture();
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: async () => { throw Error("operation failed"); }
+  }), /operation failed/);
+  assert.deepEqual(f.current(), baseline);
+}
+
+{
+  const f = fixture();
+  f.state.rejectRestore = true;
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: async () => {}
+  }), /independent_recovery_required/);
+  assert.equal(f.patches(), 3);
+  const checkpoint = JSON.parse(JSON.stringify(f.checkpoint()));
+  await assert.rejects(f.client().restore({ ...checkpoint, accountId: "c".repeat(32) }), /checkpoint_invalid/);
+  await assert.rejects(f.client().restore({ ...checkpoint, target: "another-worker" }), /checkpoint_invalid/);
+  const concurrentEdit = { ...disabled, head_sampling_rate: 0.5 };
+  f.change(concurrentEdit);
+  await assert.rejects(f.client().restore(checkpoint), /recovery_conflict/);
+  assert.equal(f.patches(), 3);
+  f.change(disabled);
+  f.state.rejectRestore = false;
+  await f.client().restore(checkpoint);
+  await f.client().restore(checkpoint);
+  assert.deepEqual(f.current(), baseline);
+  assert.equal(f.patches(), 4);
+}
+
+console.log("PASS: isolated settings scope, dual tail checks, durable checkpoint contract, automatic and independent recovery");
