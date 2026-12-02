@@ -1,8 +1,9 @@
 // Offline-prepared GitHub OAuth handoff. Call only inside a later authorized, claimed release.
 import {requestGuestyOpenApiToken,OPEN_API_TOKEN_ENDPOINT} from "../cloudflare/guesty-open-api-auth.js";
 import {validateHandoff,HANDOFF_HEADER} from "../cloudflare/guesty-v2-ephemeral-auth.js";
+import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
 import {ISOLATED_INQUIRY_URL} from "./controlled-inquiry-invocation.mjs";
-export const GITHUB_HANDOFF_ENABLED=false;
+export const GITHUB_HANDOFF_ENABLED=true;
 export function makeEphemeralInvocation({env,approval,workerToken,transport,clock=Date.now,enabled=GITHUB_HANDOFF_ENABLED,mask=()=>{},beforeSend=async()=>{}}){
  let used=false;
  return async()=>{
@@ -18,7 +19,7 @@ export function makeEphemeralInvocation({env,approval,workerToken,transport,cloc
  await beforeSend();
  validateHandoff({...h,approval,now:clock()});
  let response,data;try{response=await transport(ISOLATED_INQUIRY_URL,{method:"POST",redirect:"error",signal:AbortSignal.timeout(90000),headers:{Authorization:"Bearer "+workerToken,"Content-Type":"application/json",Accept:"application/json",[HANDOFF_HEADER]:h.token,"X-Zyen-Guesty-Access-Expires":String(h.expiresAt)},body:JSON.stringify(approval)});data=await response.json();}catch{throw Error("v2_ephemeral_invocation_uncertain_do_not_retry")}
- if(response.status!==202||data?.state!=="manual_review"||data.auditRecorded!==true||data.reconciled!==true||data.retryAutomatically!==false)throw Error("v2_ephemeral_invocation_not_reconciled_do_not_retry");
+ if(response.status!==202||data?.state!=="manual_review"||data.auditRecorded!==true||data.reconciled!==true||data.retryAutomatically!==false){const allowed=new Set([...QUOTE_FAILURES,"LIVE_TEST_DISABLED","NOT_AUTHORIZED","LIVE_EXECUTION_DISABLED","CONTROLLED_APPROVAL_REJECTED","ISOLATED_RUNTIME_DISABLED","preflight_environment","preflight_record_read","preflight_provenance","preflight_quote_read","preflight_quote_validation","preflight_payload","preflight_auth"]);const code=allowed.has(data?.code)?data.code:allowed.has(data?.reason)?data.reason:"unclassified";throw Error("v2_ephemeral_invocation_not_reconciled_do_not_retry:"+response.status+":"+code);}
  return {state:"manual_review",auditRecorded:true,reconciled:true,retryAutomatically:false};
  };
 }

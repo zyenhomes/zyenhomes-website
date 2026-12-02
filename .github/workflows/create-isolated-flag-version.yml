@@ -1429,8 +1429,8 @@ jobs:
         run: node scripts/execute-v2-registration-now.mjs
 
   execute_v2_inquiry_now:
-    # Consumed by run 46790450144; alternative authentication under offline review.
-    if: ${{ false }}
+    # One handoff-enabled inquiry; privacy and zero-attempt gates before any upload.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('INQUIRE_V2_HANDOFF {0} 016b19ce3f9a5f4e4a223a5a6fda993a4c3c307df400254368429ee5d241c6c2', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     environment: guesty-webhook-activation
@@ -1446,7 +1446,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 8b4779d7687bcc302c893eb414dbf4dfb28fd429
+          ref: 1ec6611ffe01aa2d285a48efe434be89df90b75d
           path: approved-v2-source
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -1462,7 +1462,7 @@ jobs:
           printf '%s\n' '{"name":"v2-toolchain","version":"1.0.0","private":true}' > "$RUNNER_TEMP/v2-toolchain/package.json"
           npm install --prefix "$RUNNER_TEMP/v2-toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
           test "$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/v2-toolchain/node_modules/wrangler/package.json")" = 4.169.1
-          node approved-v2-source/scripts/build-v2-local.mjs build "$PWD/approved-v2-source" "$RUNNER_TEMP/v2-pinned" 8b4779d7687bcc302c893eb414dbf4dfb28fd429 "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" inquiry
+          node approved-v2-source/scripts/build-v2-local.mjs build "$PWD/approved-v2-source" "$RUNNER_TEMP/v2-pinned" 1ec6611ffe01aa2d285a48efe434be89df90b75d "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" inquiry
       - name: One restricted inquiry upload, invocation and recovery
         env:
           APPROVAL: ${{ inputs.confirmation }}
@@ -1470,6 +1470,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
           GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
           CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
           V2_BUILD_DIR: ${{ runner.temp }}/v2-pinned

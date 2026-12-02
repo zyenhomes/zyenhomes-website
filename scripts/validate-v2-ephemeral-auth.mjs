@@ -15,7 +15,7 @@ assert.throws(()=>parseHandoff({request:req,env,approval,now}));assert.deepEqual
 assert.throws(()=>parseHandoff({request:req,env:{},approval,now,enabled:true}));assert.throws(()=>validateHandoff({token,expiresAt:now,approval,now}));assert.throws(()=>validateHandoff({token:"bad\nvalue",expiresAt,approval,now}));
 let calls=[];const invocation=makeEphemeralInvocation({env,approval,workerToken,clock:()=>now,enabled:true,transport:async(url,o)=>{calls.push(url);assert.equal(o.redirect,"error");if(url.endsWith("/oauth2/token"))return {ok:true,json:async()=>({access_token:token,expires_in:3600})};assert.equal(url,ISOLATED_INQUIRY_URL);assert.equal(o.headers[HANDOFF_HEADER],token);assert.ok(!o.body.includes(token));return {status:202,json:async()=>({state:"manual_review",auditRecorded:true,reconciled:true,retryAutomatically:false})}}});
 assert.equal((await invocation()).reconciled,true);await assert.rejects(invocation);assert.equal(calls.length,2);
-await assert.rejects(makeEphemeralInvocation({env,approval,workerToken,transport:async()=>{throw Error("must not call")},clock:()=>now}));
+await assert.rejects(makeEphemeralInvocation({env,approval,workerToken,enabled:false,transport:async()=>{throw Error("must not call")},clock:()=>now}));
 let outbound=0;const guard=restrictControlledTransport({env,approval,handoff:h,clock:()=>now,transport:async()=>{outbound++;return {ok:true,status:200,json:async()=>({})}}});
 const opts={method:"GET",redirect:"error",headers:{Authorization:"Bearer "+token}};
 await assert.rejects(()=>guard("https://open-api.guesty.com/oauth2/token",{...opts,method:"POST"}));await assert.rejects(()=>guard(quoteReadUrl(V2_ID.quoteId),{...opts,headers:{Authorization:"Bearer wrong"}}));assert.equal(outbound,0);
