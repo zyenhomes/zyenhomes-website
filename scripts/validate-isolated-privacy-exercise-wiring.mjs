@@ -42,10 +42,13 @@ for (const [mode, approval] of [
 
 const workflow = await readFile(new URL("../.github/workflows/create-isolated-flag-version.yml", import.meta.url), "utf8");
 const jobs = workflow.slice(workflow.indexOf("\n  exercise_isolated_privacy:"));
-assert.equal(jobs.match(/\$\{\{ (?:always\(\) && )?false && github\.event_name/g)?.length, 2);
+assert.equal(jobs.match(/github\.event_name == 'workflow_dispatch'/g)?.length, 2);
+assert.equal(jobs.match(/github\.ref == 'refs\/heads\/fast-track\/nonblocking-inquiry'/g)?.length, 2);
+assert.match(jobs, /github\.run_attempt == '1'/);
+assert.equal(jobs.match(/inputs\.confirmation == format\('EXERCISE_ISOLATED_PRIVACY \{0\}', github\.sha\)/g)?.length, 2);
 assert.match(jobs, /needs\.exercise_isolated_privacy\.result == 'failure'/);
 assert.match(jobs, /startsWith\(inputs\.confirmation, format\('RECOVER_ISOLATED_PRIVACY/);
 assert.equal(jobs.match(/group: zyenhomes-nonblocking-isolated-deployment/g)?.length, 2);
 assert.match(jobs, /needs: exercise_isolated_privacy/);
 assert.doesNotMatch(jobs, /GUESTY_|wrangler|deploy WORKER/i);
-console.log("PASS: exact-head authorization, missing-store block before Cloudflare, and disabled workflow gates");
+console.log("PASS: exact-head authorization, missing-store block before Cloudflare, and exact-head manual workflow gates");
