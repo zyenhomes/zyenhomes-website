@@ -11,6 +11,10 @@ if (GITHUB_REPOSITORY !== "zyenhomes/zyenhomes-website" || !GITHUB_TOKEN) {
 const mode = process.argv[2];
 const useProtectedStore = process.argv[3] === "--protected";
 const accountId = useProtectedStore ? process.env.RECOVERY_ACCOUNT_ID : "0".repeat(32);
+const key = process.env.ISOLATED_PRIVACY_RECOVERY_KEY?.trim().toLowerCase();
+if (useProtectedStore && !/^[0-9a-f]{64}$/.test(key ?? "")) {
+  throw Error("isolated_privacy_recovery_key_must_be_64_hex_characters");
+}
 const checkpoint = {
   schema: 1,
   target: TARGET,
@@ -26,7 +30,7 @@ const request = (url, options) => fetch(url, {
 });
 const store = useProtectedStore
   ? createGithubPrivacyStore({
-    request, baseSha: SMOKE_BASE_SHA, accountId, key: process.env.ISOLATED_PRIVACY_RECOVERY_KEY
+    request, baseSha: SMOKE_BASE_SHA, accountId, key
   })
   : createGithubPrivacySmokeStore({ request, baseSha: SMOKE_BASE_SHA, runId: GITHUB_RUN_ID });
 

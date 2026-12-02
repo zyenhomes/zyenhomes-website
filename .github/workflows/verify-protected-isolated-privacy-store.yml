@@ -4,6 +4,7 @@ on:
     types: [synchronize]
     paths:
       - '.github/workflows/verify-protected-isolated-privacy-store.yml'
+# Both protected jobs validate the key format before accessing the checkpoint branch.
 permissions: {}
 concurrency:
   group: zyenhomes-nonblocking-isolated-deployment
