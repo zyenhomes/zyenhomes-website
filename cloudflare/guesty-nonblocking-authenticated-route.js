@@ -1,3 +1,4 @@
+import {parseHandoff} from "./guesty-v2-ephemeral-auth.js";
 // No live execution in this revision. Authentication is server-side only.
 import {runIsolatedLiveCandidate} from "./guesty-nonblocking-live-orchestration.js";
 import {createIsolatedRuntime} from "./guesty-nonblocking-runtime-candidate.js";
@@ -21,11 +22,11 @@ export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=f
  if(diff!==0)return reply("NOT_AUTHORIZED",401);
  if(!LIVE_EXECUTION_ENABLED||!entryEnabled)return reply("LIVE_EXECUTION_DISABLED",403);
  if(probe){try{assertControlledEnvironment(env);const now=Date.now(),start=Date.parse(env.GUESTY_CONTROLLED_EXECUTION_START),end=Date.parse(env.GUESTY_CONTROLLED_EXECUTION_DEADLINE);if(!(start<=now&&now<end&&end-start<=900000))throw Error("window");return Response.json({authenticated:true,mode:"controlled_release",writeAuthorized:false},{headers:{"Cache-Control":"no-store"}});}catch{return reply("CONTROLLED_APPROVAL_REJECTED",403);}}
- let approval;
- try{assertControlledEnvironment(env);approval=await parseControlledApprovalRequest(request,env);assertActivationWindow(env,approval);}
+ let approval,handoff;
+ try{assertControlledEnvironment(env);approval=await parseControlledApprovalRequest(request,env);assertActivationWindow(env,approval);handoff=parseHandoff({request,env,approval});}
  catch{return reply("CONTROLLED_APPROVAL_REJECTED",403);}
  const invocationEnv={...env,GUESTY_OPEN_API_CLIENT_ID:env.GUESTY_OPEN_API_CLIENT_ID,GUESTY_OPEN_API_CLIENT_SECRET:env.GUESTY_OPEN_API_CLIENT_SECRET,ISOLATED_BOOKING_DB:env.ISOLATED_BOOKING_DB,GUESTY_ISOLATED_APPROVAL_JSON:JSON.stringify(approval)};
- const runtime=createIsolatedRuntime(invocationEnv,restrictControlledTransport({env:invocationEnv,approval,transport:globalThis.fetch.bind(globalThis)}));
+ const runtime=createIsolatedRuntime(invocationEnv,restrictControlledTransport({env:invocationEnv,approval,transport:globalThis.fetch.bind(globalThis),handoff}),{handoff});
  if(!runtime)return reply("ISOLATED_RUNTIME_DISABLED",403);
  const result=await runIsolatedLiveCandidate({env:invocationEnv,...runtime});
  return Response.json({success:false,state:result.state,auditRecorded:result.auditRecorded===true,reconciled:result.reconciled===true,reason:result.reason??null,retryAutomatically:false},{status:result.state==="blocked"?403:202,headers:{"Cache-Control":"no-store"}});

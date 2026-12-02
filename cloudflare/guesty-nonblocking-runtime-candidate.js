@@ -1,14 +1,17 @@
+import {validateHandoff,HANDOFF_MODE} from "./guesty-v2-ephemeral-auth.js";
 import {requestGuestyOpenApiToken} from "./guesty-open-api-auth.js";
 import {authFailure,retrieveControlledQuote} from "./guesty-controlled-quote-read.js";
 import {LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
 import {EXECUTION_ENABLED} from "./guesty-nonblocking-execution-candidate.js";
 // No production binding fallback. Transport must be supplied by reviewed caller.
-export function createIsolatedRuntime(env,transport){
+export function createIsolatedRuntime(env,transport,{handoff=null}={}){
  if(!EXECUTION_ENABLED||!LIVE_TEST_TRANSPORT_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")return null;
  const db=env.ISOLATED_BOOKING_DB;
  if(!db||typeof db.prepare!=="function"||typeof db.batch!=="function"||typeof transport!=="function")return null;
+ if((env.GUESTY_V2_AUTH_MODE===HANDOFF_MODE)!==!!handoff)return null;
  let tokenPromise;
  async function getToken(){
+ if(handoff){const approval=JSON.parse(env.GUESTY_ISOLATED_APPROVAL_JSON);return validateHandoff({ ...handoff,approval }).token;}
  tokenPromise??=requestGuestyOpenApiToken({env,transport:(url,options)=>transport(url,{...options,redirect:"error"})});
  const result=await tokenPromise;
  if(!result.ok)throw Error(authFailure(result));

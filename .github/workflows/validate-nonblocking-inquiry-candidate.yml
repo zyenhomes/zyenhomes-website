@@ -68,6 +68,7 @@ jobs:
           node scripts/validate-v2-inquiry-now.mjs
           node scripts/validate-v2-worker-oauth-transport.mjs
           node scripts/validate-v2-runtime-stability.mjs
+          node scripts/validate-v2-ephemeral-auth.mjs
           node scripts/validate-nonblocking-activation-release-plan.mjs
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs

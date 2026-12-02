@@ -1,3 +1,4 @@
+import {validateHandoff,HANDOFF_MODE} from "./guesty-v2-ephemeral-auth.js";
 import {V2_ID,isV2Approval} from "../scripts/v2-inquiry-identity.mjs";
 // Controlled activation policy. No default network, CLI, upload or deployment.
 // The authenticated route's existing hard gates remain false.
@@ -36,11 +37,14 @@ export function assertActivationWindow(env,approval,now=Date.now()){
    throw Error("activation_window_or_quote_mismatch");
  return Math.min(end,Date.parse(approval.expiresAt));
 }
-export function restrictControlledTransport({env,approval,transport,clock=Date.now}={}){
+export function restrictControlledTransport({env,approval,transport,clock=Date.now,handoff=null}={}){
  if(typeof transport!=="function"||typeof clock!=="function")throw Error("missing_restricted_transport");
- let tokenSent=false,quoteRead=false,submitted=false,reservationRead=false;
+ if((env.GUESTY_V2_AUTH_MODE===HANDOFF_MODE)!==!!handoff)throw Error("v2_handoff_mode_mismatch");
+ if(handoff)validateHandoff({...handoff,approval,now:clock()});
+ let tokenSent=!!handoff,quoteRead=false,submitted=false,reservationRead=false;
  return async function request(url,options={}){
    const oauth=url===tokenUrl;
+   if(handoff){if(oauth)denyOAuth("sequence");validateHandoff({...handoff,approval,now:clock()});if(new Headers(options.headers).get("authorization")!=="Bearer "+handoff.token)throw Error("v2_handoff_bearer_mismatch");}
    const now=clock();let end;
    try{end=assertActivationWindow(env,approval,now)}catch(e){if(oauth)denyOAuth("window");throw e;}
    const remaining=end-now;

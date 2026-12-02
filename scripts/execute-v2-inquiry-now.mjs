@@ -14,7 +14,7 @@ import {immediateWindow} from "./execute-v2-registration-now.mjs";
 import {buildControlledApproval,invokeControlledInquiry} from "./controlled-inquiry-invocation.mjs";
 import {runV2Sequence} from "./wire-v2-inquiry.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
-export const INQUIRY_ENABLED=true;
+export const INQUIRY_ENABLED=false;
 export const REG_RUN="46770122472",REG_COMMIT="1d34c7a442ea866b3337e7b9bea7a56ff21f0dfa",REG_VERSION="d968a783-2767-4b0b-adf0-f4715a638bc9";
 export const PREVIOUS_INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-execute-6b0ecf1f2d8983b0d82521ed-consumed";
 export const CORRECTED_INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-corrected-8b4779d-6b0ecf1f2d8983b0d82521ed-consumed";
