@@ -43,10 +43,10 @@ function fixture() {
     }
     const result = url.endsWith("/script-settings")
       ? { observability: current, tail_consumers: state.scriptTails, logpush: false }
-      : { observability: state.versionObservability ?? current, tail_consumers: current.enabled ? state.tails : state.activeTails, bindings: [{ text: "private binding" }] };
+      : { observability: Object.hasOwn(state, "versionObservability") ? state.versionObservability : current, logpush: false, tail_consumers: current?.enabled ? state.tails : state.activeTails, bindings: [{ text: "private binding" }] };
     return { ok: true, json: async () => ({ success: true, result: structuredClone(result) }) };
   };
-  const client = () => createIsolatedPrivacySettings({ accountId, request });
+  const client = (options = {}) => createIsolatedPrivacySettings({ accountId, request, ...options });
   return {
     ...client(), client, calls, state, checkpoint: () => checkpoint, current: () => current,
     saveCheckpoint: async value => { checkpoint = value; },
@@ -212,6 +212,27 @@ for (const scriptTails of [undefined, {}, [{ service: "test-tail" }]]) {
   } finally {
     await rm(directory, { recursive: true });
   }
+}
+
+{
+  const f = fixture();
+  const checkpoint = { schema: 1, accountId, target: TARGET, observability: baseline };
+  await f.saveCheckpoint(checkpoint);
+  const independent = f.client({ allowAbsentRecovery: true });
+  f.change(undefined);
+  await assert.rejects(f.restore(checkpoint), /recovery_conflict/);
+  f.state.versionObservability = { enabled: false };
+  await assert.rejects(independent.restore(checkpoint), /recovery_conflict/);
+  delete f.state.versionObservability;
+  f.state.activeTails = [{ service: "unexpected" }];
+  await assert.rejects(independent.restore(checkpoint), /tail_unverified/);
+  assert.equal(f.patches(), 0);
+
+  f.state.activeTails = [];
+  f.state.scriptTails = null;
+  await independent.restore(checkpoint);
+  assert.deepEqual(f.current(), baseline);
+  assert.equal(f.patches(), 1);
 }
 
 console.log("PASS: paired tail checks, privacy readback, durable checkpoint, automatic restoration and independent recovery");

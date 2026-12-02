@@ -41,7 +41,10 @@ export async function runPrivacyExercise({ env, head, mode, githubTransport, clo
   });
   const settings = createIsolatedPrivacySettings({
     accountId: CLOUDFLARE_ACCOUNT_ID,
-    request: authenticate(cloudflareTransport, CLOUDFLARE_ISOLATED_UPLOAD_TOKEN)
+    request: authenticate(cloudflareTransport, CLOUDFLARE_ISOLATED_UPLOAD_TOKEN),
+    // Run 46907823171: both GETs omitted the complete observability object after apply.
+    // This exception applies only to independent recovery of that saved checkpoint.
+    allowAbsentRecovery: manualRecovery && runId === "46907823171"
   });
   const recovery = createPrivacyRecovery({ settings, store });
   if (mode === "recover") return { recovered: await recovery.recover(runId) };

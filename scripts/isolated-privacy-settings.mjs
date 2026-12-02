@@ -33,7 +33,13 @@ function disabledObservability(baseline) {
   };
 }
 
-export function createIsolatedPrivacySettings({ accountId, request }) {
+function hasAbsentObservability(settings) {
+  const value = settings.observability;
+  return value == null || (typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).length === 0);
+}
+
+export function createIsolatedPrivacySettings({ accountId, request, allowAbsentRecovery = false }) {
   if (!/^[a-f0-9]{32}$/.test(accountId ?? "") || typeof request !== "function") {
     throw Error("isolated_privacy_transport_invalid");
   }
@@ -88,7 +94,11 @@ export function createIsolatedPrivacySettings({ accountId, request }) {
       return;
     }
     if (!isDeepStrictEqual(current, disabledObservability(baseline))) {
-      throw Error("isolated_privacy_recovery_conflict");
+      if (!allowAbsentRecovery || !hasAbsentObservability(currentScript) ||
+          !hasAbsentObservability(currentVersion) || currentScript.logpush !== false ||
+          currentVersion.logpush !== false) throw Error("isolated_privacy_recovery_conflict");
+      if (currentScript.tail_consumers !== null) requireEmptyTail(currentScript);
+      requireEmptyTail(currentVersion);
     }
     // The read after PATCH also covers a lost response after Cloudflare applied it.
     try {
