@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   initialize_checkpoint:
-    if: ${{ github.repository == 'zyenhomes/zyenhomes-website' && github.event.pull_request.number == 214 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fast-track/nonblocking-inquiry' && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'zyenhomes/zyenhomes-website' && github.event.pull_request.number == 214 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fast-track/nonblocking-inquiry' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
