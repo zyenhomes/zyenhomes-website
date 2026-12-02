@@ -41,7 +41,7 @@ for (const [mode, approval] of [
 }
 
 const workflow = await readFile(new URL("../.github/workflows/create-isolated-flag-version.yml", import.meta.url), "utf8");
-const jobBlocks = workflow.split(/(?=\n  [a-z_]+:\n)/);
+const jobBlocks = workflow.replace(/\r\n/g, "\n").split(/(?=\n  [a-z_]+:\n)/);
 const jobs = jobBlocks.filter(block => /^\n  (exercise|recover)_isolated_privacy:\n/.test(block)).join("");
 assert.match(jobs, /\n  recover_isolated_privacy:\n/);
 assert.match(jobs, /exercise_isolated_privacy:[\s\S]*?\$\{\{ false && github\.event_name/);
