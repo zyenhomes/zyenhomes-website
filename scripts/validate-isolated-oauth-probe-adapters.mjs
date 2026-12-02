@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createProtectedOAuthProbeAdapters } from "./isolated-oauth-probe-adapters.mjs";
+import { createProtectedOAuthProbeAdapters, verifyOAuthProbeResponse } from "./isolated-oauth-probe-adapters.mjs";
 import { planIsolatedOAuthProbe } from "./rehearse-isolated-oauth-probe.mjs";
 
 const source = "1".repeat(40);
@@ -73,4 +73,28 @@ for (const [response, error] of [
   assert.equal(await rejected.claimOnce(plan.claimRef, source), false);
   await assert.rejects(rejected.activate(plan), /activation_denied/);
 }
+assert.deepEqual(await verifyOAuthProbeResponse(Response.json({
+  success: true, api: "guesty_open_api"
+})), { success: true });
+for (const [status, reason, expected] of [
+  [400, "request_rejected", "worker_request_rejected"],
+  [401, "unauthorized", "worker_ingress_rejected"],
+  [403, "diagnostic_disabled", "worker_diagnostic_disabled"],
+  [403, "outside_window", "worker_outside_window"],
+  [502, "missing_open_api_credentials", "guesty_credentials_missing"],
+  [502, "transport_error", "guesty_transport_error"],
+  [502, "authentication_rejected", "guesty_authentication_rejected"],
+  [502, "invalid_token_response", "guesty_token_response_invalid"],
+  [502, "missing_access_token", "guesty_token_response_invalid"],
+  [502, "invalid_token_lifetime", "guesty_token_response_invalid"],
+  [403, "authentication_rejected", "response_unrecognized"],
+  [502, "synthetic-sensitive-response", "response_unrecognized"]
+]) {
+  await assert.rejects(verifyOAuthProbeResponse(Response.json({
+    success: false, reason, httpStatus: 401, access_token: "synthetic-sensitive-response"
+  }, { status })), { message: "oauth_probe_" + expected });
+}
+await assert.rejects(verifyOAuthProbeResponse(new Response("<html>", { status: 522 })), {
+  message: "oauth_probe_response_unrecognized"
+});
 console.log("PASS: exact source and candidate approval, one claim, and fail-closed activation and rollback");

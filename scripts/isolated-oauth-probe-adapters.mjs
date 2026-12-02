@@ -12,6 +12,30 @@ const isSha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
 const isVersion = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 
+const probeFailures = Object.freeze({
+  "400:request_rejected": "worker_request_rejected",
+  "401:unauthorized": "worker_ingress_rejected",
+  "403:diagnostic_disabled": "worker_diagnostic_disabled",
+  "403:outside_window": "worker_outside_window",
+  "502:missing_open_api_credentials": "guesty_credentials_missing",
+  "502:transport_error": "guesty_transport_error",
+  "502:authentication_rejected": "guesty_authentication_rejected",
+  "502:invalid_token_response": "guesty_token_response_invalid",
+  "502:missing_access_token": "guesty_token_response_invalid",
+  "502:invalid_token_lifetime": "guesty_token_response_invalid"
+});
+
+export async function verifyOAuthProbeResponse(response) {
+  const result = await response.json().catch(() => null);
+  if (response.status === 200 && result?.success === true && result.api === "guesty_open_api") {
+    return { success: true };
+  }
+  const key = result?.success === false && typeof result.reason === "string"
+    ? response.status + ":" + result.reason : "";
+  const failure = Object.hasOwn(probeFailures, key) ? probeFailures[key] : "response_unrecognized";
+  throw Error("oauth_probe_" + failure);
+}
+
 export function createProtectedOAuthProbeAdapters({
   account, candidate, start, cutoff, plan, approval, dispatchHead, githubToken, cloudflareToken, ingressToken,
   transport, clock = Date.now
@@ -164,16 +188,16 @@ export function createProtectedOAuthProbeAdapters({
       invoked = true;
       if (await traffic() !== candidate) throw Error("oauth_probe_candidate_inactive");
       requireWindow();
+      let response;
       try {
-        const response = await transport(ISOLATED_OAUTH_URL, {
+        response = await transport(ISOLATED_OAUTH_URL, {
           method: "POST", headers: auth(ingressToken), redirect: "error",
           signal: AbortSignal.timeout(15_000)
         });
-        const result = await response.json();
-        return { success: response.status === 200 && result?.success === true && result.api === "guesty_open_api" };
       } catch {
         throw Error("oauth_probe_invocation_uncertain");
       }
+      return verifyOAuthProbeResponse(response);
     },
     restore
   };
