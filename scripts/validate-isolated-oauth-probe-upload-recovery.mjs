@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { planIsolatedOAuthProbeUpload, PROBE_SOURCE, PROBE_CHECKSUM } from "./plan-isolated-oauth-probe-upload.mjs";
 import { recoverIsolatedOAuthProbe } from "./recover-isolated-oauth-probe.mjs";
+import { uploadIsolatedOAuthProbe, INGRESS_VERSION } from "./upload-isolated-oauth-probe.mjs";
+import { DISABLED_ACTIVE } from "./controlled-activation-release-plan.mjs";
 import { SECRET_SOURCE } from "./controlled-activation-artifact.mjs";
 
 const head = "a".repeat(40);
@@ -58,7 +60,62 @@ await assert.rejects(recoverIsolatedOAuthProbe({ env, head, transport: async (ur
 } }), /restore_conflict/);
 assert.equal(calls, 1);
 const workflow = readFileSync(".github/workflows/create-isolated-flag-version.yml", "utf8");
-const job = workflow.slice(workflow.indexOf("\n  recover_isolated_oauth_probe:"));
+const jobs = workflow.replace(/\r\n/g, "\n").split(/(?=\n  [a-z_]+:\n)/);
+const job = jobs.find(block => block.startsWith("\n  recover_isolated_oauth_probe:\n"));
+const uploadJob = jobs.find(block => block.startsWith("\n  upload_isolated_oauth_probe_version:\n"));
+assert.match(uploadJob, /if: \$\{\{ false &&/);
+assert.doesNotMatch(uploadJob, /ISOLATED_PRIVACY_RECOVERY_KEY|GUESTY_OPEN_API_CLIENT|PROBE_TOKEN:/);
 assert.match(job, /if: \$\{\{ false \}\}/);
 assert.doesNotMatch(job, /GITHUB_TOKEN:|PROBE_TOKEN:|GUESTY_OPEN_API_CLIENT/);
+
+const uploadEnv = { ...env, GITHUB_RUN_ATTEMPT: "1", GITHUB_TOKEN: "fixture-github",
+  APPROVAL: ["UPLOAD_ISOLATED_OAUTH_PROBE", head, PROBE_CHECKSUM, start, cutoff].join(" ") };
+await assert.rejects(uploadIsolatedOAuthProbe({
+  env: { ...uploadEnv, GITHUB_RUN_ATTEMPT: "2" }, head,
+  bundle: Buffer.from("wrong"), transport: () => assert.fail("retry must be blocked before network access")
+}), /not_authorized/);
+if (process.env.OAUTH_PROBE_OFFLINE_BUNDLE) {
+  let posted = 0;
+  let trafficReads = 0;
+  let uploadedBody;
+  const bundle = readFileSync(process.env.OAUTH_PROBE_OFFLINE_BUNDLE);
+  const report = await uploadIsolatedOAuthProbe({
+    env: uploadEnv, head, bundle, clock: () => Date.parse(start) - 1,
+    transport: async (url, options) => {
+      assert.equal(options.redirect, "error");
+      const reply = result => ({ ok: true, json: async () => ({ success: true, result }) });
+      if (url.startsWith("https://api.github.com/")) {
+        const tag = JSON.parse(options.body);
+        assert.equal(options.method, "POST");
+        assert.equal(tag.sha, head);
+        return { ok: true, status: 201, json: async () => ({
+          ref: tag.ref, object: { sha: head, type: "commit" }
+        }) };
+      }
+      if (url.endsWith("/versions?deploy=false")) {
+        posted++;
+        assert.equal(options.method, "POST");
+        uploadedBody = JSON.parse(options.body);
+        assert.equal(uploadedBody.bindings.find(binding => binding.name === ingress).version_id, INGRESS_VERSION);
+        return reply({ id: candidate });
+      }
+      assert.equal(options.method, "GET");
+      if (url.endsWith("/deployments")) {
+        trafficReads++;
+        return reply([{ id: "test", created_on: start, versions: [{ version_id: DISABLED_ACTIVE, percentage: 100 }] }]);
+      }
+      if (url.endsWith(SECRET_SOURCE)) return reply(evidence(SECRET_SOURCE,
+        ["GUESTY_OPEN_API_CLIENT_ID", "GUESTY_OPEN_API_CLIENT_SECRET"]).version);
+      if (url.endsWith(INGRESS_VERSION)) return reply(evidence(INGRESS_VERSION, [ingress]).version);
+      assert.ok(url.endsWith(candidate + "?include=modules"));
+      return reply({ ...uploadedBody, id: candidate, bindings: uploadedBody.bindings.map(binding =>
+        binding.type === "inherit" ? { name: binding.name, type: "secret_text" } : binding) });
+    }
+  });
+  assert.equal(posted, 1);
+  assert.equal(trafficReads, 3);
+  assert.equal(report.deployed, false);
+  assert.equal(report.trafficUnchanged, true);
+  assert.equal(report.candidate, candidate);
+}
 console.log("PASS: pinned version-only upload plan and independently gated Cloudflare-only recovery");

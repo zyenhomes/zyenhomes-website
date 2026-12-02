@@ -1644,3 +1644,55 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
           ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+
+  upload_isolated_oauth_probe_version:
+    # Keep disabled until exact-head, checksum and window approval for version creation.
+    if: ${{ false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          github.run_attempt == '1' &&
+          startsWith(inputs.confirmation, format('UPLOAD_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: d9e1ff7edf885f93f1bf9e7e732b2892c839ab91
+          path: reviewed-oauth-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rebuild the reviewed probe without credentials
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          reviewed="$PWD/reviewed-oauth-source"
+          test "$(git -C "$reviewed" rev-parse HEAD)" = d9e1ff7edf885f93f1bf9e7e732b2892c839ab91
+          stage="$RUNNER_TEMP/oauth-probe"
+          toolchain="$RUNNER_TEMP/oauth-toolchain"
+          mkdir "$stage" "$toolchain"
+          cp "$reviewed/cloudflare/"{guesty-isolated-oauth-probe-worker.js,guesty-isolated-oauth-connectivity.js,guesty-open-api-auth-diagnostic.js,guesty-open-api-auth.js} "$stage/"
+          cp "$reviewed/cloudflare/wrangler.isolated-oauth-probe.toml" "$stage/wrangler.toml"
+          test "$(grep -Fc 'PROBE_EXECUTION_ENABLED = false' "$stage/guesty-isolated-oauth-probe-worker.js")" = 1
+          sed -i 's/PROBE_EXECUTION_ENABLED = false/PROBE_EXECUTION_ENABLED = true/' "$stage/guesty-isolated-oauth-probe-worker.js"
+          npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          (cd "$stage" && node "$toolchain/node_modules/wrangler/bin/wrangler.js" versions upload --dry-run --config wrangler.toml --outdir "$stage/bundle")
+          printf '%s  %s\n' ed22b0725c660daaa837f2e1808593a0a02bccc90744ea89853e6452347365e4 "$stage/bundle/guesty-isolated-oauth-probe-worker.js" | sha256sum -c -
+      - name: Create and verify one undeployed version
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/upload-isolated-oauth-probe.mjs "$RUNNER_TEMP/oauth-probe/bundle/guesty-isolated-oauth-probe-worker.js"

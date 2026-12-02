@@ -10,6 +10,7 @@ on:
       - 'scripts/rehearse-isolated-oauth-probe.mjs'
       - 'scripts/isolated-oauth-probe-adapters.mjs'
       - 'scripts/plan-isolated-oauth-probe-upload.mjs'
+      - 'scripts/upload-isolated-oauth-probe.mjs'
       - 'scripts/recover-isolated-oauth-probe.mjs'
       - 'scripts/validate-isolated-oauth-probe-upload-recovery.mjs'
       - 'scripts/validate-isolated-oauth-probe-adapters.mjs'
