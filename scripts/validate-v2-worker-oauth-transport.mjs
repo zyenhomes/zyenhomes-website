@@ -5,7 +5,8 @@ import {restrictControlledTransport,boundedSignal} from "../cloudflare/guesty-no
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 import {freshFlags} from "./v2-pinned-builds.mjs";
-import {buildControlledApproval} from "./controlled-inquiry-invocation.mjs";
+import {buildControlledApproval,invokeControlledInquiry,ISOLATED_INQUIRY_URL} from "./controlled-inquiry-invocation.mjs";
+import {parseHandoff,WORKER_OAUTH_MODE} from "../cloudflare/guesty-v2-ephemeral-auth.js";
 const now=Date.parse(V2_ID.expiresAt)-600000,start=new Date(now-1000).toISOString(),cutoff=new Date(now+899000).toISOString();
 // End must be before quote expiration; use an earlier fixture.
 const time=Date.parse(V2_ID.expiresAt)-3600000,begin=new Date(time-1000).toISOString(),end=new Date(time+899000).toISOString();
@@ -38,4 +39,23 @@ for(const [name,expected] of [["Error","network_failure"],["TimeoutError","netwo
 }
 for(const status of [401,403,429,503]){const guard=wrap(async()=>({ok:false,status,json:async()=>({error:"private"})}));const result=await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})});assert.equal(authFailure(result),status===503?"quote_auth_5xx":"quote_auth_"+status);}
 const original=AbortSignal.timeout;try{AbortSignal.timeout=undefined;const timer=boundedSignal(1000);assert.ok(timer.signal instanceof AbortSignal);timer.dispose();const guard=wrap(async()=>response());assert.equal((await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})})).ok,true);}finally{AbortSignal.timeout=original;}
+
+let runnerRequests=0;
+const workerIngressToken="x".repeat(64);
+const runnerResult=await invokeControlledInquiry({
+ approval,token:workerIngressToken,deadline:end,now:()=>time,
+ transport:async(url,options)=>{
+  runnerRequests++;
+  assert.equal(url,ISOLATED_INQUIRY_URL);
+  const request=new Request(url,options);
+  assert.equal(request.headers.get("Authorization"),"Bearer "+workerIngressToken);
+  assert.equal(parseHandoff({request,env:{GUESTY_V2_AUTH_MODE:WORKER_OAUTH_MODE},approval,now:time}),null);
+  const body=await request.text();
+  assert.deepEqual(JSON.parse(body),approval);
+  for(const secret of [workerIngressToken,env.GUESTY_OPEN_API_CLIENT_ID,env.GUESTY_OPEN_API_CLIENT_SECRET,"fixture-token"])assert.ok(!body.includes(secret));
+  return {status:202,json:async()=>({state:"manual_review",auditRecorded:true,reconciled:true,retryAutomatically:false})};
+ }
+});
+assert.equal(runnerRequests,1);
+assert.deepEqual(runnerResult,{state:"manual_review",auditRecorded:true,reconciled:true,retryAutomatically:false});
 console.log("PASS: actual OAuth helper through V2 restricted transport, encoding, policy fields, no retries, bounded signal fallback and sanitized network/status diagnostics");

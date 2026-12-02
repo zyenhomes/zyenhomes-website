@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'cloudflare/guesty-nonblocking-*.js'
+      - 'cloudflare/guesty-v2-ephemeral-auth.js'
+      - 'scripts/validate-v2-ephemeral-auth.mjs'
+      - 'scripts/validate-v2-worker-oauth-transport.mjs'
       - 'scripts/validate-nonblocking-*.mjs'
       - 'scripts/isolated-privacy-settings.mjs'
       - 'scripts/run-isolated-privacy-exercise.mjs'
