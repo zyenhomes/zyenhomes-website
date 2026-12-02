@@ -67,7 +67,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const adapters = createProtectedOAuthProbeAdapters({
       account: env.CLOUDFLARE_ACCOUNT_ID, candidate: OAUTH_PROBE_CANDIDATE,
       start: OAUTH_PROBE_START, cutoff: OAUTH_PROBE_CUTOFF, plan, approval,
-      githubToken: env.GITHUB_TOKEN, cloudflareToken: env.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN,
+      dispatchHead: head, githubToken: env.GITHUB_TOKEN, cloudflareToken: env.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN,
       ingressToken: deriveIsolatedOAuthIngress(env.ISOLATED_PRIVACY_RECOVERY_KEY), transport: fetch
     });
     console.log(JSON.stringify(await runBoundOAuthProbe({

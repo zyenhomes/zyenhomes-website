@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -10,7 +11,6 @@ import { planIsolatedOAuthProbeUpload, PROBE_SOURCE, PROBE_CHECKSUM } from "./pl
 
 export const INGRESS_VERSION = "71f1b61b-f748-4942-86dc-20aa8a9e3099";
 const repository = "zyenhomes/zyenhomes-website";
-const claim = "refs/tags/isolated-oauth-probe-upload-" + PROBE_CHECKSUM;
 const isVersion = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
 
 export async function uploadIsolatedOAuthProbe({ env, head, bundle, transport, clock = Date.now }) {
@@ -72,6 +72,8 @@ export async function uploadIsolatedOAuthProbe({ env, head, bundle, transport, c
     account, source: PROBE_SOURCE, bundle, start, cutoff, now: clock(), oauthSource, ingressSource,
     approvedIngressVersion: INGRESS_VERSION
   });
+  const windowId = createHash("sha256").update(JSON.stringify([start, cutoff])).digest("hex");
+  const claim = "refs/tags/isolated-oauth-probe-upload-" + PROBE_CHECKSUM + "-" + windowId;
   const tag = await request("https://api.github.com/repos/" + repository + "/git/refs", githubToken, "POST", {
     ref: claim, sha: head
   });

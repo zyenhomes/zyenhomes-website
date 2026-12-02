@@ -1576,7 +1576,7 @@ jobs:
   recover_isolated_oauth_probe:
     # Candidate-specific manual recovery or fallback after an approved failed run.
     needs: run_isolated_oauth_probe
-    if: ${{ always() && github.event_name == 'workflow_dispatch' &&
+    if: ${{ always() && false && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           (startsWith(inputs.confirmation, format('RECOVER_ISOLATED_OAUTH_PROBE {0} ', github.sha)) ||
            (startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) &&
@@ -1626,7 +1626,7 @@ jobs:
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
 
   provision_isolated_oauth_ingress_version:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PROVISION_ISOLATED_OAUTH_INGRESS {0}', github.sha) }}
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PROVISION_ISOLATED_OAUTH_INGRESS {0}', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1652,7 +1652,7 @@ jobs:
 
   upload_isolated_oauth_probe_version:
     # Exact-head manual approval is required for version creation only.
-    if: ${{ github.event_name == 'workflow_dispatch' &&
+    if: ${{ false && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           github.run_attempt == '1' &&
           startsWith(inputs.confirmation, format('UPLOAD_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
@@ -1704,7 +1704,7 @@ jobs:
 
   run_isolated_oauth_probe:
     # Candidate-specific manual activation and one auth-only invocation.
-    if: ${{ github.event_name == 'workflow_dispatch' &&
+    if: ${{ false && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           github.run_attempt == '1' &&
           startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}

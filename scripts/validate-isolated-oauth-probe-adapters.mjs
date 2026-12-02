@@ -3,13 +3,14 @@ import { createProtectedOAuthProbeAdapters } from "./isolated-oauth-probe-adapte
 import { planIsolatedOAuthProbe } from "./rehearse-isolated-oauth-probe.mjs";
 
 const source = "1".repeat(40);
+const dispatchHead = "a".repeat(40);
 const plan = planIsolatedOAuthProbe({ source, bundle: Buffer.from("synthetic probe") });
 const candidate = "12345678-1234-1234-1234-123456789abc";
 const account = "2".repeat(32);
 const start = "2026-12-02T15:00:00.000Z";
 const cutoff = "2026-12-02T15:01:00.000Z";
 const approval = ["PROBE_ISOLATED_OAUTH", source, plan.checksum, candidate, start, cutoff].join(" ");
-const approvals = { account, candidate, plan, start, cutoff, approval, githubToken: "fixture-github",
+const approvals = { account, candidate, plan, start, cutoff, approval, dispatchHead, githubToken: "fixture-github",
   cloudflareToken: "fixture-cloudflare", ingressToken: "x".repeat(64), clock: () => Date.parse(start) };
 const blocked = () => assert.fail("unexpected transport");
 assert.throws(() => createProtectedOAuthProbeAdapters({ ...approvals, approval: "wrong", transport: blocked }),
@@ -27,8 +28,8 @@ const adapters = createProtectedOAuthProbeAdapters({ ...approvals, transport: as
     assert.equal(url, "https://api.github.com/repos/zyenhomes/zyenhomes-website/git/refs");
     assert.equal(options.method, "POST");
     assert.equal(options.headers.Authorization, "Bearer fixture-github");
-    assert.deepEqual(JSON.parse(options.body), { ref: plan.claimRef, sha: source });
-    return { status: 201, json: async () => ({ ref: plan.claimRef, object: { sha: source, type: "commit" } }) };
+    assert.deepEqual(JSON.parse(options.body), { ref: plan.claimRef, sha: dispatchHead });
+    return { status: 201, json: async () => ({ ref: plan.claimRef, object: { sha: dispatchHead, type: "commit" } }) };
   }
   assert.equal(options.headers.Authorization, "Bearer fixture-cloudflare");
   assert.equal(options.method, "GET");
@@ -51,4 +52,25 @@ await assert.rejects(adapters.activate(plan), /unsafe_recovery/);
 assert.equal(writes, 1);
 const expired = createProtectedOAuthProbeAdapters({ ...approvals, clock: () => Date.parse(cutoff), transport: blocked });
 await assert.rejects(expired.claimOnce(plan.claimRef, source), /window_closed/);
+assert.throws(() => createProtectedOAuthProbeAdapters({
+  ...approvals, dispatchHead: undefined, transport: blocked
+}), /adapter_not_authorized/);
+for (const [response, error] of [
+  [{ status: 201, json: async () => ({ ref: plan.claimRef, object: { sha: source, type: "commit" } }) }],
+  [{ status: 201, json: async () => { throw SyntaxError("malformed"); } }],
+  [{ status: 403, json: blocked }, /claim_forbidden/],
+  [{ status: 422, json: blocked }, /claim_conflict_or_rejected/]
+]) {
+  let requests = 0;
+  const rejected = createProtectedOAuthProbeAdapters({ ...approvals, transport: async (url, options) => {
+    assert.equal(++requests, 1);
+    assert.match(url, /api\.github\.com/);
+    assert.deepEqual(JSON.parse(options.body), { ref: plan.claimRef, sha: dispatchHead });
+    return response;
+  } });
+  if (error) await assert.rejects(rejected.claimOnce(plan.claimRef, source), error);
+  else assert.equal(await rejected.claimOnce(plan.claimRef, source), false);
+  assert.equal(await rejected.claimOnce(plan.claimRef, source), false);
+  await assert.rejects(rejected.activate(plan), /activation_denied/);
+}
 console.log("PASS: exact source and candidate approval, one claim, and fail-closed activation and rollback");

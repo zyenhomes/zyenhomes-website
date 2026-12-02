@@ -13,7 +13,7 @@ const isVersion = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 
 export function createProtectedOAuthProbeAdapters({
-  account, candidate, start, cutoff, plan, approval, githubToken, cloudflareToken, ingressToken,
+  account, candidate, start, cutoff, plan, approval, dispatchHead, githubToken, cloudflareToken, ingressToken,
   transport, clock = Date.now
 }) {
   const from = Date.parse(start), until = Date.parse(cutoff);
@@ -27,6 +27,7 @@ export function createProtectedOAuthProbeAdapters({
       new Date(until).toISOString() !== cutoff || until <= from || until - from > 120_000 ||
       typeof transport !== "function" || !cloudflareToken ||
       (!recoveryOnly && (approval !== "PROBE_ISOLATED_OAUTH " + fields || !githubToken ||
+        !/^[a-f0-9]{40}$/.test(dispatchHead ?? "") ||
         !/^[A-Za-z0-9_-]{48,256}$/.test(ingressToken ?? "")))) {
     throw Error("oauth_probe_adapter_not_authorized");
   }
@@ -137,11 +138,14 @@ export function createProtectedOAuthProbeAdapters({
       const response = await transport(repository + "/git/refs", {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
         headers: { ...auth(githubToken), "Content-Type": "application/json" },
-        body: JSON.stringify({ ref, sha: source })
+        // Keep the tag name tied to the artifact across dispatch commits.
+        body: JSON.stringify({ ref, sha: dispatchHead })
       });
+      if (response.status === 403) throw Error("oauth_probe_run_claim_forbidden");
+      if (response.status === 422) throw Error("oauth_probe_run_claim_conflict_or_rejected");
       if (response.status !== 201) return false;
-      const result = await response.json();
-      claimed = result.ref === ref && result.object?.sha === source && result.object?.type === "commit";
+      const result = await response.json().catch(() => null);
+      claimed = result?.ref === ref && result.object?.sha === dispatchHead && result.object?.type === "commit";
       return claimed;
     },
     async activate(input) {
