@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { BASELINE_VERSION, TARGET } from "./nonblocking-upload-preflight.mjs";
+import { TARGET } from "./nonblocking-upload-preflight.mjs";
+import { DISABLED_ACTIVE } from "./controlled-activation-release-plan.mjs";
 
 export function planIsolatedOAuthProbe({ source, bundle }) {
   if (typeof source !== "string" || !/^[a-f0-9]{40}$/.test(source) ||
       !Buffer.isBuffer(bundle) || bundle.length === 0) throw Error("oauth_probe_artifact_invalid");
   const checksum = createHash("sha256").update(bundle).digest("hex");
   return Object.freeze({
-    source, checksum, byteLength: bundle.length, worker: TARGET, baselineVersion: BASELINE_VERSION,
+    source, checksum, byteLength: bundle.length, worker: TARGET, baselineVersion: DISABLED_ACTIVE,
     claimRef: "refs/tags/isolated-oauth-probe-" + source + "-" + checksum,
     executionAuthorized: false
   });
