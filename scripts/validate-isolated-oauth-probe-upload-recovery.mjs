@@ -64,9 +64,9 @@ const workflow = readFileSync(".github/workflows/create-isolated-flag-version.ym
 const jobs = workflow.replace(/\r\n/g, "\n").split(/(?=\n  [a-z_]+:\n)/);
 const job = jobs.find(block => block.startsWith("\n  recover_isolated_oauth_probe:\n"));
 const uploadJob = jobs.find(block => block.startsWith("\n  upload_isolated_oauth_probe_version:\n"));
-assert.match(uploadJob, /if: \$\{\{ false && github\.event_name == 'workflow_dispatch'/);
+assert.match(uploadJob, /if: \$\{\{ github\.event_name == 'workflow_dispatch'/);
 assert.match(uploadJob, /github\.run_attempt == '1'/);
-assert.match(uploadJob, /startsWith\(inputs\.confirmation, format\('UPLOAD_ISOLATED_OAUTH_PROBE/);
+assert.match(uploadJob, /inputs\.confirmation == format\('UPLOAD_ISOLATED_OAUTH_PROBE/);
 assert.doesNotMatch(uploadJob, /ISOLATED_PRIVACY_RECOVERY_KEY|GUESTY_OPEN_API_CLIENT|PROBE_TOKEN:/);
 assert.match(job, /if: \$\{\{ always\(\) && false && github\.event_name/);
 assert.match(job, /needs: run_isolated_oauth_probe/);
