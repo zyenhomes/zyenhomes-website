@@ -33,7 +33,7 @@ function fixture() {
       const next = JSON.parse(options.body).observability;
       assert.deepEqual(next, next.enabled ? baseline : disabled);
       if (next.enabled && state.rejectRestore) throw Error("private transport error");
-      current = next;
+      current = next.enabled || !state.omitAfterApply ? next : state.omittedValue;
       if ((!next.enabled && state.loseApply) || (next.enabled && state.loseRestore)) {
         throw Error("private transport error");
       }
@@ -44,6 +44,7 @@ function fixture() {
     const result = url.endsWith("/script-settings")
       ? { observability: current, tail_consumers: state.scriptTails, logpush: false }
       : { observability: Object.hasOwn(state, "versionObservability") ? state.versionObservability : current, logpush: false, tail_consumers: current?.enabled ? state.tails : state.activeTails, bindings: [{ text: "private binding" }] };
+    if (result.observability === undefined) delete result.observability;
     return { ok: true, json: async () => ({ success: true, result: structuredClone(result) }) };
   };
   const client = (options = {}) => createIsolatedPrivacySettings({ accountId, request, ...options });
@@ -59,7 +60,8 @@ function fixture() {
   const f = fixture();
   const result = await f.temporarilyDisable({
     saveCheckpoint: f.saveCheckpoint,
-    operation: async () => {
+    operation: async evidence => {
+      assert.equal(evidence, "explicit_disabled_flags");
       assert.deepEqual(f.current(), disabled);
       assert.deepEqual(f.calls.slice(-2), [["GET", "/script-settings"], ["GET", "/settings"]]);
       f.state.loseRestore = true;
@@ -207,7 +209,7 @@ for (const scriptTails of [undefined, {}, [{ service: "test-tail" }]]) {
     assert.deepEqual(f.current(), baseline);
     assert.deepEqual(await readdir(directory), []);
     assert.equal(await openRecovery().recover("100"), false);
-    assert.deepEqual(await openRecovery().exercise("102"), { privacyVerified: true });
+    assert.deepEqual(await openRecovery().exercise("102"), { privacyVerified: true, privacyEvidence: "explicit_disabled_flags" });
     assert.deepEqual(await readdir(directory), []);
   } finally {
     await rm(directory, { recursive: true });
@@ -233,6 +235,60 @@ for (const scriptTails of [undefined, {}, [{ service: "test-tail" }]]) {
   await independent.restore(checkpoint);
   assert.deepEqual(f.current(), baseline);
   assert.equal(f.patches(), 1);
+}
+
+for (const shape of [undefined, null, {}]) {
+  const f = fixture();
+  f.state.scriptTails = null;
+  f.state.omitAfterApply = true;
+  f.state.omittedValue = shape;
+  const result = await f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint,
+    operation: async evidence => {
+      assert.deepEqual(f.calls.slice(-2), [["GET", "/script-settings"], ["GET", "/settings"]]);
+      assert.deepEqual(f.current(), shape);
+      return evidence;
+    }
+  });
+  assert.equal(result, "omitted_after_acknowledged_patch");
+  assert.equal(f.checkpoint().schema, 2);
+  assert.equal(f.patches(), 2);
+  assert.deepEqual(f.current(), baseline);
+}
+
+{
+  const f = fixture();
+  f.change(undefined);
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /baseline_unverified/);
+  assert.equal(f.checkpoint(), undefined);
+  assert.equal(f.patches(), 0);
+}
+
+{
+  const f = fixture();
+  f.state.omitAfterApply = true;
+  f.state.loseApply = true;
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /settings_request_failed/);
+  assert.deepEqual(f.current(), baseline);
+  assert.equal(f.patches(), 2);
+}
+
+{
+  const f = fixture();
+  f.state.omitAfterApply = true;
+  f.state.versionObservability = baseline;
+  await assert.rejects(f.temporarilyDisable({
+    saveCheckpoint: f.saveCheckpoint, operation: assert.fail
+  }), /independent_recovery_required/);
+  assert.equal(f.patches(), 1);
+  delete f.state.versionObservability;
+  await f.client().restore(f.checkpoint());
+  assert.deepEqual(f.current(), baseline);
+  assert.equal(f.patches(), 2);
 }
 
 console.log("PASS: paired tail checks, privacy readback, durable checkpoint, automatic restoration and independent recovery");

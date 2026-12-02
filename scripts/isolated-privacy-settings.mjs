@@ -39,6 +39,11 @@ function hasAbsentObservability(settings) {
     Object.keys(value).length === 0);
 }
 
+function hasPairedAbsentObservability(script, version) {
+  return hasAbsentObservability(script) && hasAbsentObservability(version) &&
+    script.logpush === false && version.logpush === false;
+}
+
 export function createIsolatedPrivacySettings({ accountId, request, allowAbsentRecovery = false }) {
   if (!/^[a-f0-9]{32}$/.test(accountId ?? "") || typeof request !== "function") {
     throw Error("isolated_privacy_transport_invalid");
@@ -68,10 +73,14 @@ export function createIsolatedPrivacySettings({ accountId, request, allowAbsentR
 
   const readBoth = () => Promise.all([read(), settings("/settings", "GET")]);
 
-  async function verify() {
-    const [script, version] = await readBoth();
+  function requirePairedTails(script, version) {
     requireEmptyTail(version);
     if (script.tail_consumers !== null) requireEmptyTail(script);
+  }
+
+  async function verify() {
+    const [script, version] = await readBoth();
+    requirePairedTails(script, version);
     // Both reads are scoped to the same isolated Worker. An explicit null on the
     // script endpoint is corroborated only by an explicit empty version list.
     return { script: { ...script, tail_consumers: [] }, version };
@@ -80,7 +89,7 @@ export function createIsolatedPrivacySettings({ accountId, request, allowAbsentR
   // Run recovery under the same exclusive lock as apply. Use the trusted checkpoint
   // for this account and run, after establishing that the original writer has stopped.
   async function restore(checkpoint) {
-    if (checkpoint?.schema !== 1 || checkpoint.accountId !== accountId ||
+    if (![1, 2].includes(checkpoint?.schema) || checkpoint.accountId !== accountId ||
         checkpoint.target !== TARGET) throw Error("isolated_privacy_checkpoint_invalid");
     const baseline = requireRestorableBaseline({
       observability: checkpoint.observability, logpush: false, tail_consumers: []
@@ -94,11 +103,12 @@ export function createIsolatedPrivacySettings({ accountId, request, allowAbsentR
       return;
     }
     if (!isDeepStrictEqual(current, disabledObservability(baseline))) {
-      if (!allowAbsentRecovery || !hasAbsentObservability(currentScript) ||
-          !hasAbsentObservability(currentVersion) || currentScript.logpush !== false ||
-          currentVersion.logpush !== false) throw Error("isolated_privacy_recovery_conflict");
-      if (currentScript.tail_consumers !== null) requireEmptyTail(currentScript);
-      requireEmptyTail(currentVersion);
+      if (!(allowAbsentRecovery || checkpoint.schema === 2) ||
+          !hasPairedAbsentObservability(currentScript, currentVersion) ||
+          isDeepStrictEqual(baseline, disabledObservability(baseline))) {
+        throw Error("isolated_privacy_recovery_conflict");
+      }
+      requirePairedTails(currentScript, currentVersion);
     }
     // The read after PATCH also covers a lost response after Cloudflare applied it.
     try {
@@ -117,24 +127,37 @@ export function createIsolatedPrivacySettings({ accountId, request, allowAbsentR
     if (typeof saveCheckpoint !== "function" || typeof operation !== "function") {
       throw Error("isolated_privacy_callbacks_required");
     }
-    const baseline = requireRestorableBaseline((await verify()).script);
-    const checkpoint = { schema: 1, accountId, target: TARGET, observability: structuredClone(baseline) };
+    const before = await verify();
+    const baseline = requireRestorableBaseline(before.script);
+    if (!hasSameLoggingFlags(before.version.observability, baseline) || before.version.logpush !== false) {
+      throw Error("isolated_privacy_baseline_unverified");
+    }
+    const checkpoint = { schema: 2, accountId, target: TARGET, observability: structuredClone(baseline) };
     const disabled = disabledObservability(baseline);
     // The caller must durably persist the checkpoint outside the runner before returning.
     await saveCheckpoint(structuredClone(checkpoint));
-    if (!isDeepStrictEqual((await verify()).script.observability, baseline)) {
+    const recheck = await verify();
+    if (!isDeepStrictEqual(recheck.script.observability, baseline) ||
+        !hasSameLoggingFlags(recheck.version.observability, baseline) ||
+        recheck.script.logpush !== false || recheck.version.logpush !== false) {
       throw Error("isolated_privacy_baseline_changed");
     }
 
     try {
-      if (!isDeepStrictEqual(baseline, disabled)) await patch(disabled);
+      const changed = !isDeepStrictEqual(baseline, disabled);
+      if (changed) await patch(disabled);
       const { script, version } = await verify();
+      // Cloudflare may remove the observability object on both reads after an
+      // acknowledged disable. A missing baseline or failed PATCH cannot prove this transition.
+      if (changed && hasPairedAbsentObservability(script, version)) {
+        return await operation("omitted_after_acknowledged_patch");
+      }
       verifyHandoffPrivacy(script);
       if (!isDeepStrictEqual(script.observability, disabled) ||
-          !hasSameLoggingFlags(version.observability, disabled)) {
+          !hasSameLoggingFlags(version.observability, disabled) || version.logpush !== false) {
         throw Error("isolated_privacy_settings_changed");
       }
-      return await operation();
+      return await operation("explicit_disabled_flags");
     } finally {
       try {
         await restore(checkpoint);

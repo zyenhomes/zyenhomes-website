@@ -84,7 +84,7 @@ export function createPrivacyRecovery({ settings, store }) {
     validateRun(runId);
     const report = await settings.temporarilyDisable({
       saveCheckpoint: checkpoint => store.save(runId, checkpoint),
-      operation: async () => ({ privacyVerified: true })
+      operation: async privacyEvidence => ({ privacyVerified: true, privacyEvidence })
     });
     if (!await recover(runId)) throw Error("isolated_privacy_checkpoint_missing");
     return report;
