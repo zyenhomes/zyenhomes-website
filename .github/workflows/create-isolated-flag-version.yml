@@ -1646,8 +1646,8 @@ jobs:
           ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
 
   upload_isolated_oauth_probe_version:
-    # Keep disabled until exact-head, checksum and window approval for version creation.
-    if: ${{ false && github.event_name == 'workflow_dispatch' &&
+    # Exact-head manual approval is required for version creation only.
+    if: ${{ github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           github.run_attempt == '1' &&
           startsWith(inputs.confirmation, format('UPLOAD_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
