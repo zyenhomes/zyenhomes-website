@@ -1503,9 +1503,9 @@ jobs:
         run: node scripts/diagnose-v2-privacy.mjs
 
   exercise_isolated_privacy:
-    # The corrected exercise requires a new exact-head manual authorization.
+    # Run 46918483818 completed and restored the baseline.
     if: >-
-      ${{ github.event_name == 'workflow_dispatch' &&
+      ${{ false && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           github.run_attempt == '1' &&
           inputs.confirmation == format('EXERCISE_ISOLATED_PRIVACY {0}', github.sha) }}

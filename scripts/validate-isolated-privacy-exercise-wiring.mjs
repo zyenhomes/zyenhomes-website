@@ -42,7 +42,7 @@ for (const [mode, approval] of [
 
 const workflow = await readFile(new URL("../.github/workflows/create-isolated-flag-version.yml", import.meta.url), "utf8");
 const jobs = workflow.slice(workflow.indexOf("\n  exercise_isolated_privacy:"));
-assert.match(jobs, /exercise_isolated_privacy:[\s\S]*?\$\{\{ github\.event_name == 'workflow_dispatch'/);
+assert.match(jobs, /exercise_isolated_privacy:[\s\S]*?\$\{\{ false && github\.event_name/);
 assert.equal(jobs.match(/github\.event_name == 'workflow_dispatch'/g)?.length, 2);
 assert.equal(jobs.match(/github\.ref == 'refs\/heads\/fast-track\/nonblocking-inquiry'/g)?.length, 2);
 assert.match(jobs, /github\.run_attempt == '1'/);
