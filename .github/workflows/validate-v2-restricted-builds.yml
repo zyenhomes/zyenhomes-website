@@ -1,5 +1,6 @@
 name: Validate V2 restricted Worker builds (offline)
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'cloudflare/**'

@@ -1566,3 +1566,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
         run: node scripts/run-isolated-privacy-exercise.mjs recover
+
+  build_worker_oauth_offline:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == format('BUILD_WORKER_OAUTH_OFFLINE {0}', github.sha) }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validate-v2-restricted-builds.yml
