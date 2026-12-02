@@ -1429,8 +1429,8 @@ jobs:
         run: node scripts/execute-v2-registration-now.mjs
 
   execute_v2_inquiry_now:
-    # One handoff-enabled inquiry; privacy and zero-attempt gates before any upload.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('INQUIRE_V2_HANDOFF {0} 016b19ce3f9a5f4e4a223a5a6fda993a4c3c307df400254368429ee5d241c6c2', github.sha) }}
+    # Closed during read-only privacy diagnosis; handoff marker remains unused.
+    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     environment: guesty-webhook-activation
@@ -1476,3 +1476,28 @@ jobs:
           CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
           V2_BUILD_DIR: ${{ runner.temp }}/v2-pinned
         run: node scripts/execute-v2-inquiry-now.mjs
+
+  diagnose_v2_privacy_readonly:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == format('DIAGNOSE_V2_PRIVACY {0}', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-privacy-diagnostic.mjs
+      - name: Read-only sanitized Cloudflare privacy settings
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/diagnose-v2-privacy.mjs
