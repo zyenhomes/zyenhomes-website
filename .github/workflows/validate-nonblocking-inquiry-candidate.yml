@@ -5,6 +5,10 @@ on:
       - 'cloudflare/guesty-nonblocking-*.js'
       - 'cloudflare/guesty-v2-ephemeral-auth.js'
       - 'cloudflare/guesty-isolated-oauth-connectivity.js'
+      - 'cloudflare/guesty-isolated-oauth-probe-worker.js'
+      - 'cloudflare/wrangler.isolated-oauth-probe.toml'
+      - 'scripts/rehearse-isolated-oauth-probe.mjs'
+      - 'scripts/validate-isolated-oauth-probe-rehearsal.mjs'
       - 'scripts/validate-isolated-oauth-connectivity.mjs'
       - 'scripts/validate-v2-ephemeral-auth.mjs'
       - 'scripts/validate-v2-worker-oauth-transport.mjs'
@@ -80,6 +84,7 @@ jobs:
           node scripts/validate-v2-inquiry-now.mjs
           node scripts/validate-v2-worker-oauth-transport.mjs
           node scripts/validate-isolated-oauth-connectivity.mjs
+          node scripts/validate-isolated-oauth-probe-rehearsal.mjs
           node scripts/validate-v2-runtime-stability.mjs
           node scripts/validate-v2-ephemeral-auth.mjs
           node scripts/validate-v2-handoff-release.mjs
