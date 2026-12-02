@@ -2,11 +2,24 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { TARGET } from "./nonblocking-upload-preflight.mjs";
 
 const api = "https://api.github.com/repos/zyenhomes/zyenhomes-website/git";
-const branch = "ops/isolated-privacy-recovery";
+const productionBranch = "ops/isolated-privacy-recovery";
 const prefix = "isolated-privacy-recovery-v1 ";
 const isSha = value => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 
-export function createGithubPrivacyStore({ request, key, baseSha, accountId }) {
+export function createGithubPrivacyStore(options) {
+  return createStore(options, productionBranch);
+}
+
+export function createGithubPrivacySmokeStore({ request, baseSha, runId }) {
+  if (typeof runId !== "string" || !/^[1-9][0-9]{0,19}$/.test(runId)) {
+    throw Error("isolated_privacy_run_invalid");
+  }
+  return createStore({
+    request, baseSha, accountId: "0".repeat(32), key: "00".repeat(32)
+  }, "ops/isolated-privacy-smoke/" + runId);
+}
+
+function createStore({ request, key, baseSha, accountId }, branch) {
   if (typeof request !== "function" || !/^[a-f0-9]{64}$/.test(key ?? "") ||
       !isSha(baseSha) || !/^[a-f0-9]{32}$/.test(accountId ?? "")) {
     throw Error("isolated_privacy_github_store_invalid");

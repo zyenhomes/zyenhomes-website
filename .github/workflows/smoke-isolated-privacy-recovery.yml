@@ -1,0 +1,45 @@
+name: Smoke test isolated privacy recovery storage (GitHub only)
+on:
+  pull_request:
+    types: [synchronize]
+    paths:
+      - '.github/workflows/smoke-isolated-privacy-recovery.yml'
+      - 'scripts/smoke-isolated-privacy-recovery.mjs'
+permissions: {}
+jobs:
+  write_checkpoint:
+    if: ${{ github.repository == 'zyenhomes/zyenhomes-website' && github.event.pull_request.number == 214 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fast-track/nonblocking-inquiry' && github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/smoke-isolated-privacy-recovery.mjs write
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SMOKE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+  recover_checkpoint:
+    needs: write_checkpoint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/smoke-isolated-privacy-recovery.mjs recover
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SMOKE_BASE_SHA: ${{ github.event.pull_request.base.sha }}
