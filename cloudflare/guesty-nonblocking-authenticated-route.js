@@ -24,7 +24,7 @@ export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=f
  let approval;
  try{assertControlledEnvironment(env);approval=await parseControlledApprovalRequest(request,env);assertActivationWindow(env,approval);}
  catch{return reply("CONTROLLED_APPROVAL_REJECTED",403);}
- const invocationEnv={...env,GUESTY_ISOLATED_APPROVAL_JSON:JSON.stringify(approval)};
+ const invocationEnv={...env,GUESTY_OPEN_API_CLIENT_ID:env.GUESTY_OPEN_API_CLIENT_ID,GUESTY_OPEN_API_CLIENT_SECRET:env.GUESTY_OPEN_API_CLIENT_SECRET,ISOLATED_BOOKING_DB:env.ISOLATED_BOOKING_DB,GUESTY_ISOLATED_APPROVAL_JSON:JSON.stringify(approval)};
  const runtime=createIsolatedRuntime(invocationEnv,restrictControlledTransport({env:invocationEnv,approval,transport:globalThis.fetch.bind(globalThis)}));
  if(!runtime)return reply("ISOLATED_RUNTIME_DISABLED",403);
  const result=await runIsolatedLiveCandidate({env:invocationEnv,...runtime});

@@ -22,8 +22,11 @@ export async function requestGuestyOpenApiToken({ env, transport, now = Date.now
         grant_type: "client_credentials", scope: "open-api", client_id: clientId, client_secret: clientSecret
       }).toString()
     });
-  } catch {
-    return Object.freeze({ ok: false, reason: "transport_error" });
+  } catch(e) {
+    // Fixed allowlist only: never expose raw exception messages or credentials.
+    const codes=["window","redirect","method","sequence","body","content_type","keys","grant","scope","client_id","client_secret","timeout_setup","network_timeout","network_failure"];
+    const diagnostic=codes.find(x=>e?.message==="controlled_oauth_"+x);
+    return Object.freeze({ ok: false, reason: "transport_error", ...(diagnostic?{diagnostic}:{}) });
   }
   if (!response?.ok)
     return Object.freeze({ ok: false, reason: "authentication_rejected", status: response?.status ?? null });

@@ -10,6 +10,15 @@ const origin="https://open-api.guesty.com";
 
 const submitUrl=origin+"/v1/reservations-v3/quote";
 const tokenUrl=origin+"/oauth2/token";
+// Worker-safe: the only values propagated are these fixed diagnostic codes.
+export const OAUTH_POLICY_FAILURES=Object.freeze(["window","redirect","method","sequence","body","content_type","keys","grant","scope","client_id","client_secret","timeout_setup"]);
+export function denyOAuth(field){throw Error("controlled_oauth_"+field);}
+export function boundedSignal(ms){
+ // AbortSignal.timeout availability varies by runtime. Fall back to the standard controller.
+ if(typeof AbortSignal.timeout==="function")return {signal:AbortSignal.timeout(ms),dispose:()=>{}};
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);
+ return {signal:controller.signal,dispose:()=>clearTimeout(timer)};
+}
 export function assertActivationWindow(env,approval,now=Date.now()){
  assertControlledEnvironment(env);
  assertControlledApproval(approval,now);
@@ -31,15 +40,25 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
  if(typeof transport!=="function"||typeof clock!=="function")throw Error("missing_restricted_transport");
  let tokenSent=false,quoteRead=false,submitted=false,reservationRead=false;
  return async function request(url,options={}){
-   const now=clock(),end=assertActivationWindow(env,approval,now);
+   const oauth=url===tokenUrl;
+   const now=clock();let end;
+   try{end=assertActivationWindow(env,approval,now)}catch(e){if(oauth)denyOAuth("window");throw e;}
    const remaining=end-now;
-   if(remaining<1000||options.redirect!=="error")throw Error("controlled_transport_denied");
+   if(remaining<1000){if(oauth)denyOAuth("window");throw Error("controlled_transport_denied");}
+   if(options.redirect!=="error"){if(oauth)denyOAuth("redirect");throw Error("controlled_transport_denied");}
+   if(oauth&&options.method!=="POST")denyOAuth("method");
+   if(oauth&&(tokenSent||submitted))denyOAuth("sequence");
    if(url===tokenUrl&&options.method==="POST"&&!tokenSent&&!submitted){
+     if(typeof options.body!=="string")denyOAuth("body");
+     const type=new Headers(options.headers).get("content-type");
+     if(type?.split(";")[0].trim().toLowerCase()!=="application/x-www-form-urlencoded")denyOAuth("content_type");
      const form=new URLSearchParams(options.body);
      const keys=[...form.keys()].sort().join(",");
-     if(keys!=="client_id,client_secret,grant_type,scope"||form.get("grant_type")!=="client_credentials"||
-       form.get("scope")!=="open-api"||form.get("client_id")!==env.GUESTY_OPEN_API_CLIENT_ID||
-       form.get("client_secret")!==env.GUESTY_OPEN_API_CLIENT_SECRET)throw Error("controlled_transport_denied");
+     if(keys!=="client_id,client_secret,grant_type,scope")denyOAuth("keys");
+     if(form.get("grant_type")!=="client_credentials")denyOAuth("grant");
+     if(form.get("scope")!=="open-api")denyOAuth("scope");
+     if(form.get("client_id")!==env.GUESTY_OPEN_API_CLIENT_ID)denyOAuth("client_id");
+     if(form.get("client_secret")!==env.GUESTY_OPEN_API_CLIENT_SECRET)denyOAuth("client_secret");
      tokenSent=true;
    }else if(url===quoteReadUrl(approval.quoteId)&&options.method==="GET"&&tokenSent&&!quoteRead&&!submitted&&options.body===undefined){
      quoteRead=true;
@@ -59,6 +78,21 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
        throw Error("controlled_transport_denied");
      reservationRead=true;
    }else throw Error("controlled_transport_denied");
-   return transport(url,{...options,redirect:"error",signal:AbortSignal.timeout(Math.min(15000,remaining))});
+   let deadline;
+   try{deadline=boundedSignal(Math.min(15000,remaining));}catch{if(oauth)denyOAuth("timeout_setup");throw Error("controlled_transport_denied");}
+   try{
+     const response=await transport(url,{...options,redirect:"error",signal:deadline.signal});
+     // Consume the bounded response before disposing the timer; preserve status and JSON interface.
+     if(response&&typeof response.json==="function"){
+       let data,invalid=false;
+       try{data=await response.json()}catch{invalid=true;}
+       return {ok:response.ok,status:response.status,async json(){if(invalid)throw Error("controlled_response_json_invalid");return data;}};
+     }
+     return response;
+   }catch(e){
+     if(oauth)throw Error(deadline.signal.aborted||e?.name==="TimeoutError"||e?.name==="AbortError"?"controlled_oauth_network_timeout":"controlled_oauth_network_failure");
+     throw e;
+   }finally{deadline.dispose();}
+
  };
 }

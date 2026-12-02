@@ -1,13 +1,14 @@
 // Exact read contract and finite diagnostic vocabulary. No implicit network or token issuance.
 import {TEST_BOOKING,validateControlledQuote} from "../scripts/controlled-guesty-quote.mjs";
 export const QUOTE_QUERY="?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false";
-export const QUOTE_FAILURES=Object.freeze(["quote_auth_disabled","quote_auth_missing_credentials","quote_auth_transport","quote_auth_rejected","quote_auth_401","quote_auth_403","quote_auth_429","quote_auth_5xx","quote_auth_response_invalid","quote_read_transport","quote_read_400","quote_read_401","quote_read_403","quote_read_404","quote_read_410","quote_read_429","quote_read_5xx","quote_read_http_other","quote_read_json_invalid","quote_read_shape_invalid","quote_read_identity_invalid","quote_read_identity_id_invalid","quote_read_identity_account_invalid","quote_read_identity_status_invalid","quote_read_status_missing","quote_read_status_expired","quote_read_status_malformed","quote_read_status_unknown","quote_read_identity_listing_invalid","quote_read_identity_check_in_invalid","quote_read_identity_check_out_invalid","quote_read_identity_guests_invalid","quote_read_expiry_invalid","quote_read_invoice_invalid"]);
+const OAUTH_DIAGNOSTICS=Object.freeze(["window","redirect","method","sequence","body","content_type","keys","grant","scope","client_id","client_secret","timeout_setup","network_timeout","network_failure"]);
+export const QUOTE_FAILURES=Object.freeze([...OAUTH_DIAGNOSTICS.map(x=>"quote_auth_transport_"+x),"quote_auth_disabled","quote_auth_missing_credentials","quote_auth_transport","quote_auth_rejected","quote_auth_401","quote_auth_403","quote_auth_429","quote_auth_5xx","quote_auth_response_invalid","quote_read_transport","quote_read_400","quote_read_401","quote_read_403","quote_read_404","quote_read_410","quote_read_429","quote_read_5xx","quote_read_http_other","quote_read_json_invalid","quote_read_shape_invalid","quote_read_identity_invalid","quote_read_identity_id_invalid","quote_read_identity_account_invalid","quote_read_identity_status_invalid","quote_read_status_missing","quote_read_status_expired","quote_read_status_malformed","quote_read_status_unknown","quote_read_identity_listing_invalid","quote_read_identity_check_in_invalid","quote_read_identity_check_out_invalid","quote_read_identity_guests_invalid","quote_read_expiry_invalid","quote_read_invoice_invalid"]);
 export function quoteReadUrl(id){if(!/^[a-f0-9]{24}$/i.test(id??""))throw Error("quote_read_identity_invalid");return "https://open-api.guesty.com/v1/quotes/"+id+QUOTE_QUERY;}
 export function authFailure(result){
  const reason=result?.reason,status=result?.status;
  if(reason==="disabled")return "quote_auth_disabled";
  if(reason==="missing_open_api_credentials")return "quote_auth_missing_credentials";
- if(reason==="transport_error"||reason==="missing_transport")return "quote_auth_transport";
+ if(reason==="transport_error"||reason==="missing_transport")return OAUTH_DIAGNOSTICS.includes(result?.diagnostic)?"quote_auth_transport_"+result.diagnostic:"quote_auth_transport";
  if(reason==="authentication_rejected"){
  if([401,403,429].includes(status))return "quote_auth_"+status;
  if(Number.isInteger(status)&&status>=500&&status<=599)return "quote_auth_5xx";

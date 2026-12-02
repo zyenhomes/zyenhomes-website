@@ -15,7 +15,7 @@ for(const patch of [{quoteId:"a".repeat(24)},{totalCents:1},{ratePlanId:"other"}
 let calls=0,time=now;
 const wrap=()=>restrictControlledTransport({env,approval:a,clock:()=>time,transport:async()=>{calls++;return {ok:true};}});
 const base="https://open-api.guesty.com",opts={redirect:"error"};
-const token={...opts,method:"POST",body:"grant_type=client_credentials&scope=open-api&client_id=mock&client_secret=mock-secret"};
+const token={...opts,method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"grant_type=client_credentials&scope=open-api&client_id=mock&client_secret=mock-secret"};
 const body={quoteId:a.quoteId,ratePlanId:a.ratePlanId,status:"inquiry",ignoreCalendar:false,ignoreTerms:false,ignoreBlocks:false,guest:{firstName:"Zyen",lastName:"Test",email:a.guestEmail,phones:[a.guestPhone]}};
 const post={...opts,method:"POST",body:JSON.stringify(body)};
 let request=wrap();
