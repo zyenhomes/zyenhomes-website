@@ -14,13 +14,14 @@ import {immediateWindow} from "./execute-v2-registration-now.mjs";
 import {buildControlledApproval,invokeControlledInquiry} from "./controlled-inquiry-invocation.mjs";
 import {runV2Sequence} from "./wire-v2-inquiry.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
-export const INQUIRY_ENABLED=false;
+export const INQUIRY_ENABLED=true;
 export const REG_RUN="46770122472",REG_COMMIT="1d34c7a442ea866b3337e7b9bea7a56ff21f0dfa",REG_VERSION="d968a783-2767-4b0b-adf0-f4715a638bc9";
 export const PREVIOUS_INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-execute-6b0ecf1f2d8983b0d82521ed-consumed";
-export const INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-corrected-8b4779d-6b0ecf1f2d8983b0d82521ed-consumed";
+export const CORRECTED_INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-corrected-8b4779d-6b0ecf1f2d8983b0d82521ed-consumed";
+export const INQUIRY_CLAIM="refs/tags/guesty-v2-inquiry-stable-0a64d0a-6b0ecf1f2d8983b0d82521ed-consumed";
 const repo="zyenhomes/zyenhomes-website",ghBase="https://api.github.com/repos/"+repo;
 export function authorizeInquiry({env,head,now}){
- if(!INQUIRY_ENABLED||!env||! /^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||! /^[0-9]{1,30}$/.test(env.GITHUB_RUN_ID??"")||env.APPROVAL!=="INQUIRE_V2_CORRECTED "+head+" "+BUILDS.inquiry.checksum||!Number.isFinite(now)||now+1200000>=Date.parse(V2_ID.expiresAt))throw Error("v2_inquiry_approval_invalid");
+ if(!INQUIRY_ENABLED||!env||! /^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!==repo||env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||! /^[0-9]{1,30}$/.test(env.GITHUB_RUN_ID??"")||env.APPROVAL!=="INQUIRE_V2_STABLE "+head+" "+BUILDS.inquiry.checksum||!Number.isFinite(now)||now+1200000>=Date.parse(V2_ID.expiresAt))throw Error("v2_inquiry_approval_invalid");
 }
 export async function claimInquiryRelease({head,token,transport}){
  if(!token||! /^[a-f0-9]{40}$/.test(head??""))throw Error("v2_inquiry_claim_denied");
@@ -43,6 +44,8 @@ export async function executeInquiryNow({env,head,transport,clock=Date.now,sleep
  if(tag.ref!==REGISTRATION_CLAIM||tag.object?.sha!==REG_COMMIT||tag.object?.type!=="commit"||run.head_sha!==REG_COMMIT||run.conclusion!=="success")throw Error("v2_registration_provenance_unverified");
  const prior=await gh("/git/ref/"+PREVIOUS_INQUIRY_CLAIM.slice(5)),failed=await gh("/actions/runs/46774098487");
  if(prior.ref!==PREVIOUS_INQUIRY_CLAIM||prior.object?.sha!=="de201c786f07ab9dbb7eb783b033ae22254bb736"||prior.object?.type!=="commit"||failed.head_sha!==prior.object.sha||failed.conclusion!=="failure")throw Error("v2_prior_inquiry_provenance_invalid");
+ const corrected=await gh("/git/ref/"+CORRECTED_INQUIRY_CLAIM.slice(5)),failedCorrected=await gh("/actions/runs/46786311225");
+ if(corrected.ref!==CORRECTED_INQUIRY_CLAIM||corrected.object?.sha!=="8203c420abfa574e5c77853edc31ec877fc5420e"||corrected.object?.type!=="commit"||failedCorrected.head_sha!==corrected.object.sha||failedCorrected.conclusion!=="failure")throw Error("v2_corrected_inquiry_provenance_invalid");
  await verifyProtectedTag({transport,token:env.GITHUB_TOKEN});
  const account=env.CLOUDFLARE_ACCOUNT_ID,uploadToken=env.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN;
  const cf=makeCloudflareV2({account,token:uploadToken,transport,clock}),base="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers";
