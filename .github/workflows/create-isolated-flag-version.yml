@@ -1652,10 +1652,10 @@ jobs:
 
   upload_isolated_oauth_probe_version:
     # Exact-head manual approval is required for version creation only.
-    if: ${{ github.event_name == 'workflow_dispatch' &&
+    if: ${{ false && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           github.run_attempt == '1' &&
-          inputs.confirmation == format('UPLOAD_ISOLATED_OAUTH_PROBE {0} 4208a6c4ff0c35f36e0b7d33a7cd1f171b9631e0d7bfd57efcf8fdb12a997286 2026-12-03T14:15:00.000Z 2026-12-03T14:17:00.000Z', github.sha) }}
+          startsWith(inputs.confirmation, format('UPLOAD_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: guesty-webhook-activation
