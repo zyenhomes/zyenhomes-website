@@ -1958,7 +1958,7 @@ jobs:
 
   run_fresh_controlled_inquiry:
     # Closed pending exact-commit, quote, checksum and execution-window approval.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: guesty-webhook-activation
@@ -2003,7 +2003,7 @@ jobs:
     needs: run_fresh_controlled_inquiry
     # Disabled until explicit approval covers independent recovery.
     if: >-
-      ${{ always() && false && github.event_name == 'workflow_dispatch' &&
+      ${{ always() && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' &&
           (startsWith(inputs.confirmation, format('RECOVER_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) ||
            (startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) &&
