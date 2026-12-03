@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import {VERIFIED_FRESH_QUOTE as quote} from "./controlled-booking-identity.mjs";
+import {BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
+import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
+import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
+
+const dir=process.argv[2];
+const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
+const bundle=readFileSync(join(dir,"bundle",receipt.entry));
+const {runFreshInquirySequence}=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
+const start=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START);
+const cutoff=receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE;
+for(const scenario of ["success","network","deploy","unstable","audit","restore","wrong booking","bad bundle"]){
+ let time=start-1000,approval;
+ const calls=[];
+ const args={
+  head:receipt.head,receipt,bundle:scenario==="bad bundle"?Buffer.from("wrong"):bundle,
+  checksum:receipt.checksum,start:new Date(start).toISOString(),cutoff,
+  guest:{email:"test@example.invalid",phone:"+14165550100"},runId:"123",token:"a".repeat(48),
+  clock:()=>time,
+  preflight:async()=>{calls.push("read");return {activeVersion:DISABLED_ACTIVE,recoveryVersion:BASELINE_VERSION,
+   attemptCount:scenario==="wrong booking"?1:0,record:quote};},
+  waitForStart:async()=>{time=start;},
+  deploy:async plan=>{calls.push("deploy");assert.equal(plan.quoteId,quote.quoteId);if(scenario==="deploy")throw Error("deployment");},
+  verifyBeforeInvocation:async()=>{calls.push("stable");return scenario!=="unstable";},
+  transport:async(url,options)=>{
+   calls.push("invoke");
+   assert.equal(new URL(url).pathname,"/internal/inquiry-test");
+   assert.equal(options.method,"POST");
+   approval=JSON.parse(options.body);
+   assert.equal(approval.requestId,CONTROLLED_REQUEST_ID);
+   assert.equal(approval.quoteId,quote.quoteId);
+   assert.equal(approval.quoteExpiresAt,quote.expiresAt);
+   if(scenario==="network")throw Error("network");
+   return {status:202,json:async()=>({state:"manual_review",auditRecorded:true,reconciled:true,retryAutomatically:false})};
+  },
+  verifyAudit:async a=>{calls.push("audit");assert.deepEqual(a,approval);return scenario!=="audit";},
+  restore:async version=>{calls.push("restore");assert.equal(version,DISABLED_ACTIVE);},
+  verifyDisabled:async version=>{calls.push("verify");assert.equal(version,DISABLED_ACTIVE);return scenario!=="restore";}
+ };
+ if(scenario==="success")assert.equal((await runFreshInquirySequence(args)).reconciled,true);
+ else await assert.rejects(()=>runFreshInquirySequence(args),{
+  message:({"bad bundle":"fresh_inquiry_build_mismatch","wrong booking":"activation_release_plan_invalid",
+   restore:"V2_RESTORE_NOT_VERIFIED_EMERGENCY_REQUIRED"})[scenario]??"v2_execution_failed_do_not_retry"
+ });
+ const normal=["read","deploy","stable","invoke","audit","restore","verify"];
+ assert.deepEqual(calls,({
+  "bad bundle":[],"wrong booking":["read"],deploy:["read","deploy","restore","verify"],
+  unstable:["read","deploy","stable","restore","verify"],network:["read","deploy","stable","invoke","restore","verify"]
+ })[scenario]??normal);
+}
+console.log("PASS: rebuilt quote artifact, one invocation, audit, rollback and fail-closed cases");

@@ -108,3 +108,5 @@ jobs:
           console.log(JSON.stringify({ head, workerOAuth: true, checksum: first.checksum,
             byteLength: first.byteLength, uploadAuthorized: false, deployAuthorized: false }));
           NODE
+      - name: Rehearse fresh inquiry invocation and rollback with mocked services
+        run: node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/fresh-worker-oauth-first"
