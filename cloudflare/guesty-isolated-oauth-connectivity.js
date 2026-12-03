@@ -70,8 +70,9 @@ export async function checkIsolatedOAuth(request, env, {
         throw Error("oauth_probe_transport_denied");
       }
       sent = true;
+      // Manual mode prevents forwarding credentials and works on the pinned compatibility date.
       return transport(url, {
-        ...options, redirect: "error", signal: AbortSignal.timeout(Math.min(15_000, cutoff - now))
+        ...options, redirect: "manual", signal: AbortSignal.timeout(Math.min(15_000, cutoff - now))
       });
     }
   });

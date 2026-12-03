@@ -22,7 +22,7 @@ const options = {
     calls++;
     assert.equal(url, "https://open-api.guesty.com/oauth2/token");
     assert.equal(init.method, "POST");
-    assert.equal(init.redirect, "error");
+    assert.equal(init.redirect, "manual");
     assert.ok(init.signal instanceof AbortSignal);
     assert.equal(new URLSearchParams(init.body).get("scope"), "open-api");
     return { ok: true, json: async () => ({ access_token: "private-fixture-token", expires_in: 3600 }) };
@@ -78,6 +78,21 @@ const failed = await checkIsolatedOAuth(request(), env, {
 assert.equal(failed.status, 502);
 assert.deepEqual(await failed.json(), { success: false, reason: "transport_error" });
 assert.equal(calls, 3);
+let redirectCalls = 0;
+const redirected = await checkIsolatedOAuth(request(), env, {
+  ...options,
+  transport: async (url, init) => {
+    assert.equal(++redirectCalls, 1);
+    assert.equal(url, "https://open-api.guesty.com/oauth2/token");
+    assert.equal(init.redirect, "manual");
+    return new Response(null, { status: 307, headers: { Location: "https://fixture.invalid/" } });
+  }
+});
+assert.equal(redirected.status, 502);
+assert.deepEqual(await redirected.json(), {
+  success: false, reason: "authentication_rejected", httpStatus: 307
+});
+assert.equal(redirectCalls, 1);
 for (const path of ["cloudflare/worker.js", "cloudflare/guesty-nonblocking-isolated-worker-candidate.js"]) {
   assert.doesNotMatch(readFileSync(path, "utf8"), /guesty-isolated-oauth-connectivity/);
 }
