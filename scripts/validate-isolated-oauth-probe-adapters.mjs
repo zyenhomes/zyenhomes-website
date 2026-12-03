@@ -121,3 +121,16 @@ await assert.rejects(verifyOAuthProbeResponse(new Response(null, { status: 204 }
   message: "oauth_probe_response_unrecognized status=204 type=missing"
 });
 console.log("PASS: exact source and candidate approval, one claim, and fail-closed activation and rollback");
+
+// Reproduce the historical disabled Worker's response without a Cloudflare request.
+const disabledWorkerReply = () => Response.json({
+  success: false, code: "ISOLATED_WRITES_DISABLED"
+}, { status: 403 });
+await assert.rejects(verifyOAuthProbeResponse(disabledWorkerReply()), {
+  message: "oauth_probe_disabled_worker_response"
+});
+await assert.rejects(verifyOAuthProbeResponse(Response.json({
+  success: false, code: "other"
+}, { status: 403 })), {
+  message: "oauth_probe_response_unrecognized status=403 type=json"
+});

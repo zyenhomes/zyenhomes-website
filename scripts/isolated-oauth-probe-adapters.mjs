@@ -30,6 +30,10 @@ export async function verifyOAuthProbeResponse(response) {
   if (response.status === 200 && result?.success === true && result.api === "guesty_open_api") {
     return { success: true };
   }
+  if (response.status === 403 && result?.success === false &&
+      result.code === "ISOLATED_WRITES_DISABLED" && Object.keys(result).length === 2) {
+    throw Error("oauth_probe_disabled_worker_response");
+  }
   const key = result?.success === false && typeof result.reason === "string"
     ? response.status + ":" + result.reason : "";
   const failure = Object.hasOwn(probeFailures, key) ? probeFailures[key] : "response_unrecognized";
