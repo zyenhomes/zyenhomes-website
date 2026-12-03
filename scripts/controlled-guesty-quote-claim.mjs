@@ -1,5 +1,5 @@
 // Isolated test quote authorization. No default network transport or CLI.
-import {APPROVED_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
 
@@ -142,7 +142,7 @@ export function createIsolatedFreshQuoteStore(options){
 export async function createIsolatedNextQuoteStore(options,{githubToken,githubTransport}={}){
   if(typeof githubToken!=="string"||!githubToken.trim()||typeof githubTransport!=="function")
     throw Error("consumed_quote_claim_lookup_required");
-  const ref="refs/tags/isolated-fresh-inquiry-"+VERIFIED_FRESH_QUOTE.quoteId;
+  const ref="refs/tags/isolated-fresh-inquiry-"+CONSUMED_FRESH_QUOTE.quoteId;
   const response=await githubTransport(
     "https://api.github.com/repos/zyenhomes/zyenhomes-website/git/ref/"+ref.slice(5),
     {method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),
@@ -153,7 +153,7 @@ export async function createIsolatedNextQuoteStore(options,{githubToken,githubTr
   if(claim.ref!==ref||claim.object?.type!=="commit"||claim.object?.sha!==CONSUMED_INQUIRY_CLOSURE)
     throw Error("consumed_quote_claim_unverified");
   return openQuoteStore(options,NEXT_QUOTE_TEST_KEY,CLAIM_NEXT_QUOTE_SQL,[
-    ...auditIdentity(FRESH_QUOTE_TEST_KEY,VERIFIED_FRESH_QUOTE),PENDING_BOOKING_GUARDS.at(-1),
+    ...auditIdentity(FRESH_QUOTE_TEST_KEY,CONSUMED_FRESH_QUOTE),PENDING_BOOKING_GUARDS.at(-1),
     ...auditIdentity(QUOTE_TEST_KEY,APPROVED_QUOTE),
     ...auditIdentity(REPLACEMENT_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE)
   ]);

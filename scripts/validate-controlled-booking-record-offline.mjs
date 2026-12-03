@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
+import {CONSUMED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {FRESH_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {NEXT_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 import {CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,LINK_FRESH_QUOTE_SQL,VERIFIED_FRESH_QUOTE,openControlledBookingStore} from "./controlled-booking-record.mjs";
 const account="a".repeat(32),root="https://api.cloudflare.com/client/v4/accounts/"+account+"/d1/database/"+DB;
 const quoteId="1234567890abcdef12345678";
@@ -104,19 +105,21 @@ await assert.rejects(()=>store.readPreparedRecord({...input,expectedAudit:APPROV
 assert.equal(f.writes(),1);f.db.close();
 console.log("PASS: prepared inquiry audit is read only and exact quote provenance is required when supplied");
 
-for(const scenario of ["expired","wrong run","prior inquiry","different contact","valid"]){
+for(const scenario of ["expired","wrong run","prior inquiry","different contact","wrong linked quote","valid"]){
   const f=fixture();
   f.seed();
   const store=await openControlledBookingStore(f.options);
   await store.prepareRecord(input);
   f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?,quote_total_cents=?")
-    .run(APPROVED_QUOTE.quoteId,APPROVED_QUOTE.totalCents);
+    .run(CONSUMED_FRESH_QUOTE.quoteId,CONSUMED_FRESH_QUOTE.totalCents);
   const expected={...VERIFIED_FRESH_QUOTE,expiresAt:new Date(Date.now()+(scenario==="expired"?-1000:600000)).toISOString()};
   f.db.prepare(`INSERT INTO controlled_quote_attempts
     (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
-    VALUES (?,?,?,'verified',?,?,?,?,?)`).run(FRESH_QUOTE_TEST_KEY,
+    VALUES (?,?,?,'verified',?,?,?,?,?)`).run(NEXT_QUOTE_TEST_KEY,
     scenario==="wrong run"?"42":expected.sourceRun,expected.sourceCommit,
     expected.quoteId,expected.expiresAt,expected.ratePlanId,expected.currency,expected.totalCents);
+  if(scenario==="wrong linked quote")
+    f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?").run(APPROVED_QUOTE.quoteId);
   if(scenario==="prior inquiry")f.db.exec("UPDATE booking_requests SET guesty_sync_attempt_count=1");
   const options={expected,guest:scenario==="different contact"?{...input.guest,email:"other@example.invalid"}:input.guest};
   const readBooking=()=>({...f.db.prepare("SELECT * FROM booking_requests").get()});

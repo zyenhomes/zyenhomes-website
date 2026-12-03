@@ -5,7 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
 import {authorizeQuote,authorizeReplacementQuote} from "./authorize-controlled-quote.mjs";
-import {APPROVED_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
@@ -316,7 +316,7 @@ console.log("PASS: fresh quote requires both expired audits and preserves both a
 
 {
   const f=replacementFixture();
-  const q=VERIFIED_FRESH_QUOTE;
+  const q=CONSUMED_FRESH_QUOTE;
   const insert=f.db.prepare(`INSERT INTO controlled_quote_attempts
     (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
     VALUES (?,?,?,'verified',?,?,?,?,?)`);
