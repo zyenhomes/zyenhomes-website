@@ -25,6 +25,32 @@ WHERE prior.test_key=? AND prior.state='verified'
 ON CONFLICT(test_key) DO NOTHING
 RETURNING test_key,run_id,commit_sha
 `.trim();
+export const READ_REPLACEMENT_QUOTE_GUARDS_SQL=`
+SELECT
+  EXISTS (SELECT 1 FROM controlled_quote_attempts WHERE test_key=?) AS replacement_exists,
+  EXISTS (
+    SELECT 1 FROM controlled_quote_attempts
+    WHERE test_key=? AND state='verified' AND quote_id=? AND quote_expires_at=?
+      AND run_id=? AND commit_sha=? AND rate_plan_id=? AND currency=? AND total_cents=?
+      AND julianday(quote_expires_at)<=julianday('now')
+  ) AS exact_expired_quote,
+  EXISTS (
+    SELECT 1 FROM booking_requests WHERE request_id=? AND guesty_quote_id=?
+  ) AS booking_quote_link,
+  EXISTS (
+    SELECT 1 FROM booking_requests WHERE request_id=? AND guesty_sync_status='pending'
+      AND guesty_sync_attempt_count=0
+  ) AS booking_pending_unused,
+  EXISTS (
+    SELECT 1 FROM booking_requests WHERE request_id=? AND guesty_sync_claim_token IS NULL
+  ) AS booking_unclaimed,
+  EXISTS (
+    SELECT 1 FROM booking_requests WHERE request_id=? AND guesty_reference IS NULL
+  ) AS booking_no_reference,
+  NOT EXISTS (
+    SELECT 1 FROM guesty_inquiry_sync_attempts WHERE request_id=?
+  ) AS inquiry_audit_empty
+`.trim();
 export const CLAIM_QUOTE_SQL=`
 INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha)
 VALUES (?,?,?)
@@ -97,6 +123,21 @@ async function openQuoteStore({account,token,transport}={},testKey,claimSql,clai
     return r;
   }
   return Object.freeze({
+    ...(testKey===REPLACEMENT_QUOTE_TEST_KEY?{
+      async inspectClaimGuards(){
+        const requestId=claimGuards.at(-1);
+        const r=await query(READ_REPLACEMENT_QUOTE_GUARDS_SQL,[
+          testKey,...claimGuards,APPROVED_QUOTE.quoteId,requestId,requestId,requestId,requestId
+        ]);
+        const row=r.results[0];
+        const fields=["replacement_exists","exact_expired_quote","booking_quote_link",
+          "booking_pending_unused","booking_unclaimed","booking_no_reference","inquiry_audit_empty"];
+        if(r.meta.changes!==0||r.results.length!==1||
+           !fields.every(field=>row[field]===0||row[field]===1))
+          throw Error("replacement_quote_diagnostic_unverified");
+        return Object.fromEntries(fields.map(field=>[field,row[field]===1]));
+      }
+    }:{}),
     async claim(runId,commitSha){
       validRun(runId,commitSha);
       const r=await query(claimSql,[testKey,runId,commitSha,...claimGuards]);

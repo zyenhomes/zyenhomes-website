@@ -10,7 +10,7 @@ import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 import {QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
-  CLAIM_REPLACEMENT_QUOTE_SQL,REPLACEMENT_QUOTE_TEST_KEY,
+  CLAIM_REPLACEMENT_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,REPLACEMENT_QUOTE_TEST_KEY,
   createIsolatedReplacementQuoteStore,createIsolatedQuoteStore,runClaimedControlledQuote} from "./controlled-guesty-quote-claim.mjs";
 
 const schema=readFileSync(new URL("../cloudflare/isolated-migrations/0001_controlled_quote_attempt.sql",import.meta.url),"utf8");
@@ -40,9 +40,9 @@ function fixture(){
     assert.equal(opts.method,"POST");
     queryCalls++;
     const {sql,params}=JSON.parse(opts.body);
-    assert.ok([CLAIM_QUOTE_SQL,CLAIM_REPLACEMENT_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
+    assert.ok([CLAIM_QUOTE_SQL,CLAIM_REPLACEMENT_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
     const results=db.prepare(sql).all(...params);
-    const changes=db.prepare("SELECT changes() AS n").get().n;
+    const changes=sql===READ_REPLACEMENT_QUOTE_GUARDS_SQL?0:db.prepare("SELECT changes() AS n").get().n;
     return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
   }};
   const input={runId:"100",commitSha:sha,now:()=>now,
@@ -248,3 +248,20 @@ console.log("PASS: one replacement quote claim, guarded by the expired quote and
   assert.match(job,/createIsolatedReplacementQuoteStore/);
   console.log("PASS: separate commit-pinned first-attempt replacement approval and restricted workflow gate");
 }
+
+{
+  const f=replacementFixture();
+  const store=await createIsolatedReplacementQuoteStore(f.options);
+  const ready=await store.inspectClaimGuards();
+  assert.deepEqual(ready,{
+    replacement_exists:false,exact_expired_quote:true,booking_quote_link:true,
+    booking_pending_unused:true,booking_unclaimed:true,booking_no_reference:true,
+    inquiry_audit_empty:true
+  });
+  f.db.exec("UPDATE booking_requests SET guesty_reference=''");
+  assert.deepEqual(await store.inspectClaimGuards(),{...ready,booking_no_reference:false});
+  assert.equal(f.counts().authCalls,0);
+  assert.equal(f.counts().quoteCalls,0);
+  f.db.close();
+}
+console.log("PASS: read-only replacement claim checks classify blockers without exposing row values");

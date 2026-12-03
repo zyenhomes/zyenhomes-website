@@ -764,6 +764,39 @@ jobs:
           console.log("Total CAD: "+(quote.totalCents/100).toFixed(2));
           console.log("Invoice breakdown (CAD cents; labels require manual review): "+JSON.stringify(quote.invoiceBreakdown));
           JS
+  inspect_replacement_quote_claim:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'VERIFY_REPLACEMENT_QUOTE_CLAIM ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the read-only diagnostic offline
+        run: node scripts/validate-controlled-guesty-quote-claim-offline.mjs
+      - name: Inspect replacement quote claim guards (read only)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {createIsolatedReplacementQuoteStore} from "./scripts/controlled-guesty-quote-claim.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||process.env.APPROVAL!=="VERIFY_REPLACEMENT_QUOTE_CLAIM "+head)
+            throw Error("replacement_quote_diagnostic_approval_required");
+          const store=await createIsolatedReplacementQuoteStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          console.log(JSON.stringify(await store.inspectClaimGuards()));
+          JS
   inspect_controlled_booking:
     if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_CONTROLLED_BOOKING_PREREQUISITES' }}
     runs-on: ubuntu-latest
