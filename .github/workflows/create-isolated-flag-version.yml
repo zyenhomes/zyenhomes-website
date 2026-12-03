@@ -998,6 +998,54 @@ jobs:
           console.log("PASS: exact pending prepared booking record, unexpired quote provenance and zero inquiry attempts");
           console.log(JSON.stringify(record));
           JS
+  inspect_fresh_prepared_inquiry:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'VERIFY_FRESH_PREPARED_INQUIRY ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Verify exact fresh quote and zero inquiry attempts (read only)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {openControlledBookingStore,VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-record.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||
+             process.env.APPROVAL!=="VERIFY_FRESH_PREPARED_INQUIRY "+head+" "+VERIFIED_FRESH_QUOTE.quoteId)
+            throw Error("fresh_prepared_inquiry_verification_approval_required");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const audit=await store.inspectInquiryAudit();
+          if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)
+            throw Error("inquiry_already_attempted_do_not_retry");
+          console.log("PASS: pending isolated booking with zero inquiry attempts");
+          const record=await store.readFreshPreparedRecord({
+            guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}
+          });
+          console.log(JSON.stringify(record));
+          JS
   build_restricted_activation_bundle:
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'BUILD_CORRECTED_RESTRICTED_BUNDLE ') }}
     runs-on: ubuntu-latest

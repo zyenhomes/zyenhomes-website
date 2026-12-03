@@ -126,6 +126,16 @@ for(const scenario of ["expired","wrong run","prior inquiry","different contact"
     const results=await Promise.allSettled([store.linkFreshQuote(options),store.linkFreshQuote(options)]);
     assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
     assert.deepEqual(readBooking(),{...before,guesty_quote_id:expected.quoteId,quote_total_cents:expected.totalCents});
+    const record=await store.readFreshPreparedRecord(options);
+    assert.deepEqual(record,{
+      quoteId:expected.quoteId,ratePlanId:expected.ratePlanId,expiresAt:expected.expiresAt,
+      currency:expected.currency,totalCents:expected.totalCents
+    });
+    assert.deepEqual(await store.inspectInquiryAudit(),{syncStatus:"pending",attemptCount:0,audit:[]});
+    await assert.rejects(()=>store.readFreshPreparedRecord({...options,now:Date.parse(expected.expiresAt)}),
+      /verified_unexpired_quote_required/);
+    await assert.rejects(()=>store.readFreshPreparedRecord({...options,expected:{...expected,sourceRun:"42"}}),
+      /approved_quote_audit_mismatch/);
   }else{
     await assert.rejects(()=>store.linkFreshQuote(options),/fresh_quote_link_unverified/);
     assert.deepEqual(readBooking(),before);
