@@ -4,6 +4,7 @@ import {readFileSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
+import {authorizeQuote,authorizeReplacementQuote} from "./authorize-controlled-quote.mjs";
 import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
@@ -222,3 +223,28 @@ for(const change of [
   f.db.close();
 }
 console.log("PASS: one replacement quote claim, guarded by the expired quote and untouched inquiry audit");
+
+{
+  const env={
+    GITHUB_SHA:sha,GITHUB_EVENT_NAME:"workflow_dispatch",
+    GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",
+    APPROVAL:"CREATE_ONE_REPLACEMENT_CONTROLLED_GUESTY_QUOTE "+sha
+  };
+  assert.equal(authorizeReplacementQuote(env,sha),true);
+  assert.throws(()=>authorizeQuote(env,sha),/quote_approval_required/);
+  assert.throws(()=>authorizeReplacementQuote(env,otherSha),/quote_approval_required/);
+  for(const override of [
+    {GITHUB_EVENT_NAME:"push"},{GITHUB_REF:"refs/heads/main"},{GITHUB_RUN_ATTEMPT:"2"},
+    {APPROVAL:"CREATE_ONE_CONTROLLED_GUESTY_QUOTE "+sha}
+  ]){
+    assert.throws(()=>authorizeReplacementQuote({...env,...override},sha),/quote_approval_required/);
+  }
+  const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
+  const job=workflow.split("  create_replacement_controlled_quote:\n")[1]?.split(/\n  \w+:\n/)[0];
+  const gate=job.split("\n").find(line=>line.trimStart().startsWith("if:"));
+  const requiredGate="    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'CREATE_ONE_REPLACEMENT_CONTROLLED_GUESTY_QUOTE ') }}";
+  assert.ok([requiredGate,requiredGate.replace("github.event_name","false && github.event_name")].includes(gate));
+  assert.match(job,/authorize-controlled-quote\.mjs --replacement/);
+  assert.match(job,/createIsolatedReplacementQuoteStore/);
+  console.log("PASS: separate commit-pinned first-attempt replacement approval and restricted workflow gate");
+}
