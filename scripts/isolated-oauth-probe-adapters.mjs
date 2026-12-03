@@ -33,7 +33,15 @@ export async function verifyOAuthProbeResponse(response) {
   const key = result?.success === false && typeof result.reason === "string"
     ? response.status + ":" + result.reason : "";
   const failure = Object.hasOwn(probeFailures, key) ? probeFailures[key] : "response_unrecognized";
-  throw Error("oauth_probe_" + failure);
+  if (failure !== "response_unrecognized") throw Error("oauth_probe_" + failure);
+  const mediaType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  const responseType = mediaType === "application/json" ? "json"
+    : mediaType === "text/html" ? "html"
+    : mediaType === "text/plain" ? "text"
+    : mediaType ? "other" : "missing";
+  const status = Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+    ? response.status : "unknown";
+  throw Error("oauth_probe_response_unrecognized status=" + status + " type=" + responseType);
 }
 
 // The version fixes the approved window. Reusing the version cannot mint a second claim.

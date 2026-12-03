@@ -74,7 +74,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       adapters, clock: Date.now, sleep: ms => new Promise(resolve => setTimeout(resolve, ms))
     })));
   } catch (error) {
-    console.error(/^oauth_probe_[a-z_]+$/.test(error?.message) ? error.message : "oauth_probe_run_failed");
+    const code = error?.message;
+    const safeCode = /^oauth_probe_[a-z_]+$/.test(code) ||
+      /^oauth_probe_response_unrecognized status=(?:[1-5][0-9]{2}|unknown) type=(?:json|html|text|other|missing)$/.test(code);
+    console.error(safeCode ? code : "oauth_probe_run_failed");
     process.exitCode = 1;
   }
 }

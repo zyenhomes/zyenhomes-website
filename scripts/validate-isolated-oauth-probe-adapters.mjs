@@ -103,9 +103,21 @@ for (const [status, reason, expected] of [
 ]) {
   await assert.rejects(verifyOAuthProbeResponse(Response.json({
     success: false, reason, httpStatus: 401, access_token: "synthetic-sensitive-response"
-  }, { status })), { message: "oauth_probe_" + expected });
+  }, { status })), { message: expected === "response_unrecognized"
+    ? "oauth_probe_response_unrecognized status=" + status + " type=json"
+    : "oauth_probe_" + expected });
 }
-await assert.rejects(verifyOAuthProbeResponse(new Response("<html>", { status: 522 })), {
-  message: "oauth_probe_response_unrecognized"
+for (const [body, contentType, expected] of [
+  ["<html>sensitive body", "text/html; charset=UTF-8", "html"],
+  ["sensitive body", "text/plain", "text"],
+  ["sensitive body", "application/x-sensitive-value", "other"],
+  ["malformed-json", "application/json", "json"]
+]) {
+  await assert.rejects(verifyOAuthProbeResponse(new Response(body, {
+    status: 522, headers: { "Content-Type": contentType }
+  })), { message: "oauth_probe_response_unrecognized status=522 type=" + expected });
+}
+await assert.rejects(verifyOAuthProbeResponse(new Response(null, { status: 204 })), {
+  message: "oauth_probe_response_unrecognized status=204 type=missing"
 });
 console.log("PASS: exact source and candidate approval, one claim, and fail-closed activation and rollback");
