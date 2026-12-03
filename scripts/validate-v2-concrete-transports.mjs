@@ -1,6 +1,6 @@
 import {RULESET_PINS} from "./v2-ruleset-verification.mjs";
 import assert from "node:assert/strict";
-import {makeCloudflareV2,makeV2ReadSession,authorizeV2Read} from "./v2-concrete-transports.mjs";
+import {makeCloudflareFreshInquiry,makeCloudflareV2,makeV2ReadSession,authorizeV2Read} from "./v2-concrete-transports.mjs";
 import {COMPARISON_EVIDENCE as e,INSERT_V2_AUDIT,INSERT_V2_RECORD} from "./prepare-v2-quote-registration.mjs";
 import {ASSERT_ONE} from "./v2-registration-adapter.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
@@ -16,3 +16,33 @@ console.log("PASS: V2 concrete adapter boundaries, protected read preflight and 
 
 const rejected=makeCloudflareV2({account:"a".repeat(32),token:"mock",transport:async()=>({ok:false,status:403,json:async()=>({errors:[{code:10000,message:"private message"}]})})});await assert.rejects(()=>rejected.traffic(),{message:"v2_cf_http_failure:deployment_read:403:10000"});
 console.log("PASS: sanitized HTTP error operation and numeric codes only");
+
+{
+ const seen=[];
+ const settings={observability:{enabled:false,logs:{enabled:false,invocation_logs:false},
+  traces:{enabled:false}},logpush:false,tail_consumers:[]};
+ let versionSettings=settings;
+ const cf=makeCloudflareFreshInquiry({account:"a".repeat(32),token:"mock",clock:()=>now,
+  transport:async(url,options)=>{
+   const path=new URL(url).pathname;
+   seen.push([path,options.method]);
+   assert.equal(options.method,"GET");
+   let result;
+   if(path.endsWith("/script-settings"))result={...settings,tail_consumers:null};
+   else if(path.endsWith("/settings"))result=versionSettings;
+   else if(path.endsWith("/deployments"))result={deployments:[{
+    id:"deployment",versions:[{version_id:"unrelated",percentage:100}]
+   }]};
+   else assert.fail("unexpected read");
+   return {ok:true,json:async()=>({success:true,result})};
+  }});
+ assert.equal(await cf.verifyPrivacy(),true);
+ assert.equal(seen.length,2);
+ versionSettings={...settings,tail_consumers:[{service:"unexpected"}]};
+ await assert.rejects(()=>cf.verifyPrivacy(),/isolated_privacy_tail_unverified/);
+ versionSettings={...settings,observability:{...settings.observability,enabled:true}};
+ await assert.rejects(()=>cf.verifyPrivacy(),/v2_handoff_privacy_unverified:observability/);
+ await assert.rejects(()=>cf.recover({candidate:"expected"}),/fresh_inquiry_recovery_traffic_conflict/);
+ assert.ok(seen.every(([,method])=>method==="GET"));
+}
+console.log("PASS: fresh inquiry checks paired privacy endpoints and refuses recovery over unrelated traffic");

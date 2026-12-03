@@ -3,15 +3,22 @@ import {createHash} from "node:crypto";
 import {DB,TARGET,FLAGS} from "./nonblocking-upload-preflight.mjs";
 import {SECRET_SOURCE,verifySecretSource} from "./controlled-activation-artifact.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
+import {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 export const REG_ENTRY="guesty-v2-registration-worker.js";
 export const INQUIRY_ENTRY="guesty-nonblocking-isolated-worker-candidate.js";
 const sha=b=>createHash("sha256").update(b).digest("hex");
-export function planV2Version({account,bundle,checksum,entry,flags,secretSource,sourceCommit,now=Date.now()}){
- if(!/^[a-f0-9]{32}$/.test(account??"")||!Buffer.isBuffer(bundle)||!bundle.length||sha(bundle)!==checksum||![REG_ENTRY,INQUIRY_ENTRY].includes(entry)||!/^[a-f0-9]{40}$/.test(sourceCommit??"")||!Number.isFinite(now)||!(now<Date.parse(flags?.GUESTY_CONTROLLED_EXECUTION_START))||!(Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)>Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START))||Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)-Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START)>900000||Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)>Date.parse(V2_ID.expiresAt)||flags.GUESTY_CONTROLLED_V2_QUOTE_ID!==V2_ID.quoteId||flags.GUESTY_CONTROLLED_V2_RATE_PLAN_ID!==V2_ID.ratePlanId)throw Error("v2_artifact_invalid");
+export function planV2Version(input){
+ return planVersion(input,V2_ID,false);
+}
+export function planFreshInquiryVersion(input){
+ return planVersion(input,VERIFIED_FRESH_QUOTE,true);
+}
+function planVersion({account,bundle,checksum,entry,flags,secretSource,sourceCommit,now=Date.now()},quote,fresh){
+ if(!/^[a-f0-9]{32}$/.test(account??"")||!Buffer.isBuffer(bundle)||!bundle.length||sha(bundle)!==checksum||![REG_ENTRY,INQUIRY_ENTRY].includes(entry)||!/^[a-f0-9]{40}$/.test(sourceCommit??"")||!Number.isFinite(now)||!(now<Date.parse(flags?.GUESTY_CONTROLLED_EXECUTION_START))||!(Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)>Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START))||Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)-Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START)>900000||Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)>Date.parse(quote.expiresAt)||flags.GUESTY_CONTROLLED_V2_QUOTE_ID!==quote.quoteId||flags.GUESTY_CONTROLLED_V2_RATE_PLAN_ID!==quote.ratePlanId)throw Error("v2_artifact_invalid");
  verifySecretSource(secretSource);
  const reg=entry===REG_ENTRY;
- if(flags.GUESTY_V2_AUTH_MODE!==undefined&&(reg||flags.GUESTY_V2_AUTH_MODE!=="github_ephemeral"))throw Error("v2_artifact_auth_mode_invalid");
+ if(fresh?(reg||flags.GUESTY_V2_AUTH_MODE!=="worker_oauth"||flags.GUESTY_V2_REGISTRATION_ENABLED!=="false"||flags.GUESTY_OPEN_API_AUTH_ENABLED!=="true"||Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)-Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START)<480000):(flags.GUESTY_V2_AUTH_MODE!==undefined&&(reg||flags.GUESTY_V2_AUTH_MODE!=="github_ephemeral")))throw Error("v2_artifact_auth_mode_invalid");
  for(const [k,v] of Object.entries(FLAGS))if(flags[k]!==(!reg&&k==="GUESTY_ISOLATED_INQUIRY_TEST_ENABLED"?"true":!reg&&k==="GUESTY_TEST_MODE"?"controlled_live":v))throw Error("v2_artifact_flags_invalid");
  if(reg?flags.GUESTY_V2_REGISTRATION_ENABLED!=="true":flags.GUESTY_V2_REGISTRATION_ENABLED==="true")throw Error("v2_artifact_flags_invalid");
  const bindings=secretSource.bindings.map(b=>b.type==="secret_text"?{name:b.name,type:"inherit",version_id:SECRET_SOURCE}:b.type==="d1"?{name:b.name,type:"d1",id:DB}:{name:b.name,type:"plain_text",text:flags[b.name]??b.text});

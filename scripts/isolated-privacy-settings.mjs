@@ -8,6 +8,13 @@ function requireEmptyTail(settings) {
   }
 }
 
+export function verifyPairedInquiryPrivacy(script,version) {
+  requireEmptyTail(version);
+  if(script?.tail_consumers!==null)requireEmptyTail(script);
+  verifyHandoffPrivacy({...script,tail_consumers:[]});
+  return verifyHandoffPrivacy(version);
+}
+
 function requireRestorableBaseline(settings) {
   const obs = settings?.observability;
   if ([obs?.enabled, obs?.logs?.enabled, obs?.logs?.invocation_logs]
