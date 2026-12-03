@@ -4,8 +4,9 @@ import { planIsolatedOAuthProbe } from "./rehearse-isolated-oauth-probe.mjs";
 
 const source = "1".repeat(40);
 const dispatchHead = "a".repeat(40);
-const plan = planIsolatedOAuthProbe({ source, bundle: Buffer.from("synthetic probe") });
 const candidate = "12345678-1234-1234-1234-123456789abc";
+const oldPlan = planIsolatedOAuthProbe({ source, bundle: Buffer.from("synthetic probe") });
+const plan = { ...oldPlan, claimRef: "refs/tags/isolated-oauth-probe-version-" + candidate + "-" + oldPlan.checksum };
 const account = "2".repeat(32);
 const start = "2026-12-02T15:00:00.000Z";
 const cutoff = "2026-12-02T15:01:00.000Z";
@@ -17,6 +18,16 @@ assert.throws(() => createProtectedOAuthProbeAdapters({ ...approvals, approval: 
   /adapter_not_authorized/);
 assert.throws(() => createProtectedOAuthProbeAdapters({
   ...approvals, plan: { ...plan, baselineVersion: "unexpected" }, transport: blocked
+}), /adapter_not_authorized/);
+
+assert.throws(() => createProtectedOAuthProbeAdapters({
+  ...approvals, plan: oldPlan, transport: blocked
+}), /adapter_not_authorized/);
+const otherCandidate = "22345678-1234-1234-1234-123456789abc";
+assert.throws(() => createProtectedOAuthProbeAdapters({
+  ...approvals, candidate: otherCandidate,
+  approval: ["PROBE_ISOLATED_OAUTH", source, plan.checksum, otherCandidate, start, cutoff].join(" "),
+  transport: blocked
 }), /adapter_not_authorized/);
 
 let writes = 0;

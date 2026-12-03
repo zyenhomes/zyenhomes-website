@@ -36,6 +36,11 @@ export async function verifyOAuthProbeResponse(response) {
   throw Error("oauth_probe_" + failure);
 }
 
+// The version fixes the approved window. Reusing the version cannot mint a second claim.
+export function oauthProbeVersionClaimRef(candidate, checksum) {
+  return "refs/tags/isolated-oauth-probe-version-" + candidate + "-" + checksum;
+}
+
 export function createProtectedOAuthProbeAdapters({
   account, candidate, start, cutoff, plan, approval, dispatchHead, githubToken, cloudflareToken, ingressToken,
   transport, clock = Date.now
@@ -46,7 +51,7 @@ export function createProtectedOAuthProbeAdapters({
   if (!/^[a-f0-9]{32}$/.test(account ?? "") || !isVersion(candidate) || candidate === DISABLED_ACTIVE ||
       !/^[a-f0-9]{40}$/.test(plan?.source ?? "") || !isSha(plan?.checksum) ||
       plan.worker !== TARGET || plan.baselineVersion !== DISABLED_ACTIVE ||
-      plan.claimRef !== "refs/tags/isolated-oauth-probe-" + plan.source + "-" + plan.checksum ||
+      plan.claimRef !== oauthProbeVersionClaimRef(candidate, plan.checksum) ||
       !Number.isFinite(from) || !Number.isFinite(until) || new Date(from).toISOString() !== start ||
       new Date(until).toISOString() !== cutoff || until <= from || until - from > 120_000 ||
       typeof transport !== "function" || !cloudflareToken ||
@@ -162,7 +167,7 @@ export function createProtectedOAuthProbeAdapters({
       const response = await transport(repository + "/git/refs", {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
         headers: { ...auth(githubToken), "Content-Type": "application/json" },
-        // Keep the tag name tied to the artifact across dispatch commits.
+        // Keep the tag name tied to the Worker version across dispatch commits.
         body: JSON.stringify({ ref, sha: dispatchHead })
       });
       if (response.status === 403) throw Error("oauth_probe_run_claim_forbidden");

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { createProtectedOAuthProbeAdapters } from "./isolated-oauth-probe-adapters.mjs";
+import { createProtectedOAuthProbeAdapters, oauthProbeVersionClaimRef } from "./isolated-oauth-probe-adapters.mjs";
 import { PROBE_SOURCE, PROBE_CHECKSUM } from "./plan-isolated-oauth-probe-upload.mjs";
 import { TARGET } from "./nonblocking-upload-preflight.mjs";
 import { DISABLED_ACTIVE } from "./controlled-activation-release-plan.mjs";
@@ -23,7 +23,7 @@ export async function recoverIsolatedOAuthProbe({ env, head, transport }) {
   }
   const plan = {
     worker: TARGET, baselineVersion: DISABLED_ACTIVE, source: PROBE_SOURCE, checksum: PROBE_CHECKSUM,
-    claimRef: "refs/tags/isolated-oauth-probe-" + PROBE_SOURCE + "-" + PROBE_CHECKSUM
+    claimRef: oauthProbeVersionClaimRef(candidate, PROBE_CHECKSUM)
   };
   const adapters = createProtectedOAuthProbeAdapters({
     account: env.CLOUDFLARE_ACCOUNT_ID, cloudflareToken: env.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN,
