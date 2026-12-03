@@ -1,5 +1,5 @@
 // Isolated test quote authorization. No default network transport or CLI.
-import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
 
@@ -8,6 +8,8 @@ import {TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs"
 export const QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v1";
 export const REPLACEMENT_QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v2";
 export const FRESH_QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v3";
+export const NEXT_QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v4";
+export const CONSUMED_INQUIRY_CLOSURE="29d7fcdde1dd2e8979f228c9a1886a1715ebf1fe";
 export const PRIOR_REPLACEMENT_QUOTE=Object.freeze({
   quoteId:"6b0ecf1f2d8983b0d82521ed",expiresAt:"2026-12-02T13:43:59.620Z",
   sourceRun:"46658393933",sourceCommit:"3b7a31f8cb18656d91b03432128d9368c2e5c9e6",
@@ -21,7 +23,6 @@ JOIN booking_requests AS booking ON booking.guesty_quote_id=prior.quote_id
 WHERE prior.test_key=? AND prior.state='verified'
   AND prior.quote_id=? AND prior.quote_expires_at=? AND prior.run_id=? AND prior.commit_sha=?
   AND prior.rate_plan_id=? AND prior.currency=? AND prior.total_cents=?
-  AND julianday(prior.quote_expires_at)<=julianday('now')
   AND booking.request_id=? AND booking.guesty_sync_status='pending'
   AND booking.guesty_sync_attempt_count=0
   AND booking.guesty_sync_claim_token IS NULL AND booking.guesty_reference IS NULL
@@ -29,23 +30,31 @@ WHERE prior.test_key=? AND prior.state='verified'
     SELECT 1 FROM guesty_inquiry_sync_attempts AS audit WHERE audit.request_id=booking.request_id
   )
 `.trim();
+const PRIOR_EXPIRED="AND julianday(prior.quote_expires_at)<=julianday('now')";
 const CLAIM_ONCE=`
 ON CONFLICT(test_key) DO NOTHING
 RETURNING test_key,run_id,commit_sha
 `.trim();
-export const CLAIM_REPLACEMENT_QUOTE_SQL=CLAIM_FROM_PENDING_BOOKING+"\n"+CLAIM_ONCE;
+export const CLAIM_REPLACEMENT_QUOTE_SQL=[CLAIM_FROM_PENDING_BOOKING,PRIOR_EXPIRED,CLAIM_ONCE].join("\n");
+const EXACT_EXPIRED_AUDIT=`
+  AND EXISTS (
+    SELECT 1 FROM controlled_quote_attempts AS history
+    WHERE history.test_key=? AND history.state='verified'
+      AND history.quote_id=? AND history.quote_expires_at=?
+      AND history.run_id=? AND history.commit_sha=?
+      AND history.rate_plan_id=? AND history.currency=? AND history.total_cents=?
+      AND julianday(history.quote_expires_at)<=julianday('now')
+  )
+`.trim();
 export const CLAIM_FRESH_QUOTE_SQL=`
 ${CLAIM_FROM_PENDING_BOOKING}
-  AND EXISTS (
-    SELECT 1 FROM controlled_quote_attempts AS replacement
-    WHERE replacement.test_key=? AND replacement.state='verified'
-      AND replacement.quote_id=? AND replacement.quote_expires_at=?
-      AND replacement.run_id=? AND replacement.commit_sha=?
-      AND replacement.rate_plan_id=? AND replacement.currency=? AND replacement.total_cents=?
-      AND julianday(replacement.quote_expires_at)<=julianday('now')
-  )
+${PRIOR_EXPIRED}
+${EXACT_EXPIRED_AUDIT}
 ${CLAIM_ONCE}
 `.trim();
+export const CLAIM_NEXT_QUOTE_SQL=[
+  CLAIM_FROM_PENDING_BOOKING,EXACT_EXPIRED_AUDIT,EXACT_EXPIRED_AUDIT,CLAIM_ONCE
+].join("\n");
 export const READ_REPLACEMENT_QUOTE_GUARDS_SQL=`
 SELECT
   replacement.test_key IS NOT NULL AS replacement_exists,
@@ -127,6 +136,26 @@ export function createIsolatedReplacementQuoteStore(options){
 export function createIsolatedFreshQuoteStore(options){
   return openQuoteStore(options,FRESH_QUOTE_TEST_KEY,CLAIM_FRESH_QUOTE_SQL,[
     ...PENDING_BOOKING_GUARDS,...auditIdentity(REPLACEMENT_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE)
+  ]);
+}
+
+export async function createIsolatedNextQuoteStore(options,{githubToken,githubTransport}={}){
+  if(typeof githubToken!=="string"||!githubToken.trim()||typeof githubTransport!=="function")
+    throw Error("consumed_quote_claim_lookup_required");
+  const ref="refs/tags/isolated-fresh-inquiry-"+VERIFIED_FRESH_QUOTE.quoteId;
+  const response=await githubTransport(
+    "https://api.github.com/repos/zyenhomes/zyenhomes-website/git/ref/"+ref.slice(5),
+    {method:"GET",redirect:"error",signal:AbortSignal.timeout(15000),
+     headers:{Authorization:"Bearer "+githubToken,Accept:"application/vnd.github+json"}}
+  );
+  if(response?.status!==200)throw Error("consumed_quote_claim_unverified");
+  const claim=await response.json();
+  if(claim.ref!==ref||claim.object?.type!=="commit"||claim.object?.sha!==CONSUMED_INQUIRY_CLOSURE)
+    throw Error("consumed_quote_claim_unverified");
+  return openQuoteStore(options,NEXT_QUOTE_TEST_KEY,CLAIM_NEXT_QUOTE_SQL,[
+    ...auditIdentity(FRESH_QUOTE_TEST_KEY,VERIFIED_FRESH_QUOTE),PENDING_BOOKING_GUARDS.at(-1),
+    ...auditIdentity(QUOTE_TEST_KEY,APPROVED_QUOTE),
+    ...auditIdentity(REPLACEMENT_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE)
   ]);
 }
 

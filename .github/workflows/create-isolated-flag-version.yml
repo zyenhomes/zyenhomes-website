@@ -716,6 +716,7 @@ jobs:
 
       - name: Create one replacement controlled Guesty quote
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           APPROVAL: ${{ inputs.confirmation }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
@@ -727,7 +728,7 @@ jobs:
           node scripts/authorize-controlled-quote.mjs --replacement
           node --experimental-default-type=module <<'JS'
           import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
-          import {createIsolatedFreshQuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {createIsolatedNextQuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
           import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
 
           const bookingStore=await openControlledBookingStore({
@@ -739,11 +740,11 @@ jobs:
           if(preflight.quoteAttempts!==1||preflight.bookingRecords!==1)
             throw Error("replacement_quote_preflight_invalid");
 
-          const store=await createIsolatedFreshQuoteStore({
+          const store=await createIsolatedNextQuoteStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,
             token:process.env.CLOUDFLARE_API_TOKEN,
             transport:fetch
-          });
+          },{githubToken:process.env.GITHUB_TOKEN,githubTransport:fetch});
           const quote=await runClaimedControlledQuote({
             store,runId:process.env.GITHUB_RUN_ID,commitSha:process.env.GITHUB_SHA,
             authenticate:()=>requestGuestyOpenApiToken({
