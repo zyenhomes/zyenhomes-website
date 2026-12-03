@@ -68,7 +68,7 @@ assert.match(uploadJob, /if: \$\{\{ false && github\.event_name == 'workflow_dis
 assert.match(uploadJob, /github\.run_attempt == '1'/);
 assert.match(uploadJob, /startsWith\(inputs\.confirmation, format\('UPLOAD_ISOLATED_OAUTH_PROBE/);
 assert.doesNotMatch(uploadJob, /ISOLATED_PRIVACY_RECOVERY_KEY|GUESTY_OPEN_API_CLIENT|PROBE_TOKEN:/);
-assert.match(job, /if: \$\{\{ always\(\) && github\.event_name/);
+assert.match(job, /if: \$\{\{ always\(\) && false && github\.event_name/);
 assert.match(job, /needs: run_isolated_oauth_probe/);
 assert.doesNotMatch(job, /GITHUB_TOKEN:|PROBE_TOKEN:|GUESTY_OPEN_API_CLIENT/);
 
