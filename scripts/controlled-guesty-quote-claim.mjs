@@ -7,7 +7,13 @@ import {TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs"
 // Never delete or reset after an uncertain request.
 export const QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v1";
 export const REPLACEMENT_QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v2";
-export const CLAIM_REPLACEMENT_QUOTE_SQL=`
+export const FRESH_QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v3";
+export const PRIOR_REPLACEMENT_QUOTE=Object.freeze({
+  quoteId:"6b0ecf1f2d8983b0d82521ed",expiresAt:"2026-12-02T13:43:59.620Z",
+  sourceRun:"46658393933",sourceCommit:"3b7a31f8cb18656d91b03432128d9368c2e5c9e6",
+  ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
+});
+const CLAIM_FROM_PENDING_BOOKING=`
 INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha)
 SELECT ?,?,?
 FROM controlled_quote_attempts AS prior
@@ -22,8 +28,23 @@ WHERE prior.test_key=? AND prior.state='verified'
   AND NOT EXISTS (
     SELECT 1 FROM guesty_inquiry_sync_attempts AS audit WHERE audit.request_id=booking.request_id
   )
+`.trim();
+const CLAIM_ONCE=`
 ON CONFLICT(test_key) DO NOTHING
 RETURNING test_key,run_id,commit_sha
+`.trim();
+export const CLAIM_REPLACEMENT_QUOTE_SQL=CLAIM_FROM_PENDING_BOOKING+"\n"+CLAIM_ONCE;
+export const CLAIM_FRESH_QUOTE_SQL=`
+${CLAIM_FROM_PENDING_BOOKING}
+  AND EXISTS (
+    SELECT 1 FROM controlled_quote_attempts AS replacement
+    WHERE replacement.test_key=? AND replacement.state='verified'
+      AND replacement.quote_id=? AND replacement.quote_expires_at=?
+      AND replacement.run_id=? AND replacement.commit_sha=?
+      AND replacement.rate_plan_id=? AND replacement.currency=? AND replacement.total_cents=?
+      AND julianday(replacement.quote_expires_at)<=julianday('now')
+  )
+${CLAIM_ONCE}
 `.trim();
 export const READ_REPLACEMENT_QUOTE_GUARDS_SQL=`
 SELECT
@@ -90,11 +111,22 @@ export function createIsolatedQuoteStore(options){
   return openQuoteStore(options,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,[]);
 }
 
+function auditIdentity(key,quote){
+  return [key,quote.quoteId,quote.expiresAt,quote.sourceRun,quote.sourceCommit,
+    quote.ratePlanId,quote.currency,String(quote.totalCents)];
+}
+
+const PENDING_BOOKING_GUARDS=Object.freeze([
+  ...auditIdentity(QUOTE_TEST_KEY,APPROVED_QUOTE),"controlled-149-20270118-20270120-v1"
+]);
+
 export function createIsolatedReplacementQuoteStore(options){
-  const prior=APPROVED_QUOTE;
-  return openQuoteStore(options,REPLACEMENT_QUOTE_TEST_KEY,CLAIM_REPLACEMENT_QUOTE_SQL,[
-    QUOTE_TEST_KEY,prior.quoteId,prior.expiresAt,prior.sourceRun,prior.sourceCommit,
-    prior.ratePlanId,prior.currency,String(prior.totalCents),"controlled-149-20270118-20270120-v1"
+  return openQuoteStore(options,REPLACEMENT_QUOTE_TEST_KEY,CLAIM_REPLACEMENT_QUOTE_SQL,PENDING_BOOKING_GUARDS);
+}
+
+export function createIsolatedFreshQuoteStore(options){
+  return openQuoteStore(options,FRESH_QUOTE_TEST_KEY,CLAIM_FRESH_QUOTE_SQL,[
+    ...PENDING_BOOKING_GUARDS,...auditIdentity(REPLACEMENT_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE)
   ]);
 }
 
