@@ -19,6 +19,21 @@ function reply(body, status) {
   return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+async function hasEmptyBody(body) {
+  if (body === null) return true;
+  const reader = body.getReader();
+  let timeout;
+  try {
+    return await Promise.race([
+      reader.read().then(({ done }) => done, () => false),
+      new Promise(resolve => { timeout = setTimeout(() => resolve(false), 1_000); })
+    ]);
+  } finally {
+    clearTimeout(timeout);
+    void reader.cancel().catch(() => {});
+  }
+}
+
 export async function checkIsolatedOAuth(request, env, {
   enabled = false, transport, clock = Date.now
 } = {}) {
@@ -26,7 +41,7 @@ export async function checkIsolatedOAuth(request, env, {
       env.GUESTY_OPEN_API_AUTH_ENABLED !== "true" || typeof transport !== "function") {
     return reply({ success: false, reason: "diagnostic_disabled" }, 403);
   }
-  if (request.url !== ISOLATED_OAUTH_URL || request.method !== "POST" || request.body !== null ||
+  if (request.url !== ISOLATED_OAUTH_URL || request.method !== "POST" ||
       request.headers.has("X-Zyen-Guesty-Access") || request.headers.has("X-Zyen-Guesty-Access-Expires")) {
     return reply({ success: false, reason: "request_rejected" }, 400);
   }
@@ -41,6 +56,9 @@ export async function checkIsolatedOAuth(request, env, {
   const cutoff = Date.parse(env.GUESTY_ISOLATED_OAUTH_PROBE_CUTOFF);
   const inWindow = now => Number.isFinite(now) && start <= now && now < cutoff &&
     cutoff - start <= maxWindowMs;
+  if (!inWindow(clock())) return reply({ success: false, reason: "outside_window" }, 403);
+
+  if (!await hasEmptyBody(request.body)) return reply({ success: false, reason: "request_rejected" }, 400);
   if (!inWindow(clock())) return reply({ success: false, reason: "outside_window" }, 403);
 
   let sent = false;

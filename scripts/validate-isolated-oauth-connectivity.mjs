@@ -49,12 +49,35 @@ assert.equal(JSON.parse(body).success, true);
 assert.doesNotMatch(body, /private-fixture-token|fixture-client|fixture-secret/);
 assert.equal(calls, 1);
 
+const streamed = request({
+  body: new ReadableStream({ start(controller) { controller.close(); } }),
+  duplex: "half"
+});
+assert.notEqual(streamed.body, null);
+assert.equal((await checkIsolatedOAuth(streamed, env, options)).status, 200);
+const unexpected = request({
+  body: new ReadableStream({ start(controller) {
+    controller.enqueue(new Uint8Array([42]));
+    controller.close();
+  } }),
+  duplex: "half"
+});
+assert.equal((await checkIsolatedOAuth(unexpected, env, options)).status, 400);
+let cancelled = false;
+const stalled = request({
+  body: new ReadableStream({ cancel() { cancelled = true; } }),
+  duplex: "half"
+});
+assert.equal((await checkIsolatedOAuth(stalled, env, options)).status, 400);
+assert.equal(cancelled, true);
+assert.equal(calls, 2);
+
 const failed = await checkIsolatedOAuth(request(), env, {
   ...options, transport: async () => { calls++; throw Error("private-transport-error"); }
 });
 assert.equal(failed.status, 502);
 assert.deepEqual(await failed.json(), { success: false, reason: "transport_error" });
-assert.equal(calls, 2);
+assert.equal(calls, 3);
 for (const path of ["cloudflare/worker.js", "cloudflare/guesty-nonblocking-isolated-worker-candidate.js"]) {
   assert.doesNotMatch(readFileSync(path, "utf8"), /guesty-isolated-oauth-connectivity/);
 }
