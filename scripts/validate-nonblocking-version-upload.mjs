@@ -106,7 +106,8 @@ f.input.read=async p=>p==="/versions"&&f.calls()===0?[...(await boundedRead(p)),
 assert.deepEqual(await uploadOne(f.input),{versionId:"b",deployed:false});
 console.log("PASS: bounded historical version list does not imply deletion");
 const {verifyExisting,EXISTING_CANDIDATE}=await import("./verify-nonblocking-uploaded-version.mjs");
-async function verifyFixture({candidate=EXISTING_CANDIDATE,latest=EXISTING_CANDIDATE,active=BASELINE_VERSION,expectDeployed=false,unsafe=false,missingRecovery=false,missingAccount=false,lostSecret=false}={}){
+async function verifyFixture({candidate=EXISTING_CANDIDATE,latest=EXISTING_CANDIDATE,active=BASELINE_VERSION,expectDeployed=false,unsafe=false,missingRecovery=false,missingAccount=false,lostSecret=false,percentage=100,changedDeployment=false}={}){
+ let deploymentReads=0;
  const uploaded=fixture().after;
  const baseline=uploaded.filter(b=>b.name!=="GUESTY_EXPECTED_ACCOUNT_ID").map(b=>({...b}));
  if(unsafe)uploaded.find(b=>b.name==="BOOKING_REQUESTS_ENABLED").text="true";
@@ -116,9 +117,11 @@ async function verifyFixture({candidate=EXISTING_CANDIDATE,latest=EXISTING_CANDI
   assert.equal(options.method,"GET");
   let result;
   if(url.endsWith("/d1/database/"+DB))result={uuid:DB,name:"zyenhomes-booking-test"};
-  else if(url.endsWith("/deployments"))result=[{id:"active",created_on:"2026-01-01",versions:[{version_id:active,percentage:100}]}];
-  else if(url.endsWith("/versions"))result=[{id:latest,created_on:"2026-01-02"}];
-  else if(url.endsWith("/versions/"+BASELINE_VERSION)){
+  else if(url.endsWith("/deployments"))result=[{id:changedDeployment?String(++deploymentReads):"active",created_on:"2026-01-01",versions:[{version_id:active,percentage}]}];
+  else if(url.endsWith("/versions")){
+   assert.equal(expectDeployed,false,"deployed checks use exact IDs");
+   result=[{id:latest,created_on:"2026-01-02"}];
+  }else if(url.endsWith("/versions/"+BASELINE_VERSION)){
    if(missingRecovery)return {ok:false,status:404};
    result={id:BASELINE_VERSION,resources:{bindings:baseline}};
   }else if(url.endsWith("/versions/"+EXISTING_CANDIDATE))result={id:EXISTING_CANDIDATE,resources:{bindings:uploaded}};
@@ -172,7 +175,10 @@ assert.ok(!deployBlock.includes('./node_modules/.bin/wrangler'));
 assert.ok(!deployBlock.includes('npm install --ignore-scripts'));
 console.log("PASS: shared isolated Wrangler rebuild and explicit toolchain path");
 
-assert.deepEqual(await verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true}),{candidate:EXISTING_CANDIDATE,active:EXISTING_CANDIDATE,deployed:true});
+assert.deepEqual(await verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true,latest:"newer-undeployed-version"}),{candidate:EXISTING_CANDIDATE,active:EXISTING_CANDIDATE,deployed:true});
 await assert.rejects(()=>verifyFixture({expectDeployed:true}),/active_traffic_mismatch/);
 await assert.rejects(()=>verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true,unsafe:true}));
+await assert.rejects(()=>verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true,percentage:99}),/active_traffic_mismatch/);
+await assert.rejects(()=>verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true,changedDeployment:true}),/deployment_changed/);
+await assert.rejects(()=>verifyFixture({active:EXISTING_CANDIDATE,expectDeployed:true,missingRecovery:true}),/HTTP 404/);
 console.log("PASS: quote prerequisite verifies deployed disabled candidate and recovery");

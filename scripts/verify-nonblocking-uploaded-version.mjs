@@ -37,7 +37,8 @@ export async function verifyExisting({account,token,candidate,expectDeployed=fal
  const db=await get("D1","/d1/database/"+DB);
  if(db.uuid!==DB||db.name!=="zyenhomes-booking-test")throw Error("database_mismatch");
  const before=await traffic();
- await latestVersion();
+ if(!expectDeployed)await latestVersion();
+ // An active deployment is verified by traffic and exact version IDs.
  // Retrieve relevant versions directly; the version list can be a bounded page.
  const baseline=await bindings(BASELINE_VERSION),uploaded=await bindings(candidate);
  for(const b of [baseline,uploaded]){
@@ -50,7 +51,7 @@ export async function verifyExisting({account,token,candidate,expectDeployed=fal
   }
  }
  verifyCandidate(baseline,uploaded);
- await latestVersion();
+ if(!expectDeployed)await latestVersion();
  if(await traffic()!==before)throw Error("deployment_changed");
  report("PASS: exact "+(expectDeployed?"deployed":"inactive")+" candidate "+candidate+" verified");
  report("PASS: active version "+expectedActive+" at 100%; recovery "+BASELINE_VERSION+" verified");
