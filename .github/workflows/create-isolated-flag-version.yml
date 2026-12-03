@@ -814,10 +814,12 @@ jobs:
           import {APPROVED_QUOTE} from "./scripts/authorize-controlled-booking.mjs";
           import {assertPreparedInquiry} from "./scripts/authorize-controlled-inquiry.mjs";
           const store=await openControlledBookingStore({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch});
-          const record=await store.readPreparedRecord({approvedQuoteId:APPROVED_QUOTE.quoteId,expectedAudit:APPROVED_QUOTE,guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
-          assertPreparedInquiry(record);
           const audit=await store.inspectInquiryAudit();
           if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)throw Error("inquiry_already_attempted_do_not_retry");
+          console.log("PASS: pending isolated booking record with zero inquiry attempts");
+          if(Date.parse(APPROVED_QUOTE.expiresAt)<=Date.now())throw Error("approved_quote_expired");
+          const record=await store.readPreparedRecord({approvedQuoteId:APPROVED_QUOTE.quoteId,expectedAudit:APPROVED_QUOTE,guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
+          assertPreparedInquiry(record);
           console.log("PASS: exact pending prepared booking record, unexpired quote provenance and zero inquiry attempts");
           console.log(JSON.stringify(record));
           JS
