@@ -56,7 +56,10 @@ export function createFreshInquiryRecovery({accountId,store,settings,operations}
     validateCheckpoint(saved,runId);
     if(!isDeepStrictEqual(saved.checkpoint,checkpoint))throw Error("fresh_inquiry_checkpoint_persistence_unverified");
    },
-   operation
+   operation,
+   async beforeRestore(){
+    if(await operations.recover(candidate)!==true)throw Error("fresh_inquiry_traffic_restore_unverified");
+   }
   });
   if(!await recover(runId))throw Error("fresh_inquiry_checkpoint_missing");
   return result;

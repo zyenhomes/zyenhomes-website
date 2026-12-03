@@ -130,8 +130,9 @@ export function createIsolatedPrivacySettings({ accountId, request, allowAbsentR
     }
   }
 
-  async function temporarilyDisable({ saveCheckpoint, operation }) {
-    if (typeof saveCheckpoint !== "function" || typeof operation !== "function") {
+  async function temporarilyDisable({ saveCheckpoint, operation, beforeRestore }) {
+    if (typeof saveCheckpoint !== "function" || typeof operation !== "function" ||
+        (beforeRestore !== undefined && typeof beforeRestore !== "function")) {
       throw Error("isolated_privacy_callbacks_required");
     }
     const before = await verify();
@@ -166,6 +167,7 @@ export function createIsolatedPrivacySettings({ accountId, request, allowAbsentR
       }
       return await operation("explicit_disabled_flags");
     } finally {
+      if (beforeRestore) await beforeRestore();
       try {
         await restore(checkpoint);
       } catch {
