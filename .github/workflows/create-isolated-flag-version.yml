@@ -1576,10 +1576,10 @@ jobs:
   recover_isolated_oauth_probe:
     # Candidate-specific manual recovery or fallback after an approved failed run.
     needs: run_isolated_oauth_probe
-    if: ${{ always() && false && github.event_name == 'workflow_dispatch' &&
+    if: ${{ always() && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
-          (startsWith(inputs.confirmation, format('RECOVER_ISOLATED_OAUTH_PROBE {0} ', github.sha)) ||
-           (startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) &&
+          (inputs.confirmation == format('RECOVER_ISOLATED_OAUTH_PROBE {0} 1630a05d-f12e-468e-84ab-24756a5526d2 2026-12-03T01:15:00.000Z 2026-12-03T01:17:00.000Z', github.sha) ||
+           (inputs.confirmation == format('RUN_ISOLATED_OAUTH_PROBE {0} 1630a05d-f12e-468e-84ab-24756a5526d2 5487a8b0f2da503ee037e7736a956469e1b4af12d01094a1e945b518392c2b96 2026-12-03T01:15:00.000Z 2026-12-03T01:17:00.000Z', github.sha) &&
             (needs.run_isolated_oauth_probe.result == 'failure' || needs.run_isolated_oauth_probe.result == 'cancelled'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1704,10 +1704,10 @@ jobs:
 
   run_isolated_oauth_probe:
     # Candidate-specific manual activation and one auth-only invocation.
-    if: ${{ false && github.event_name == 'workflow_dispatch' &&
+    if: ${{ github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
           github.run_attempt == '1' &&
-          startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
+          inputs.confirmation == format('RUN_ISOLATED_OAUTH_PROBE {0} 1630a05d-f12e-468e-84ab-24756a5526d2 5487a8b0f2da503ee037e7736a956469e1b4af12d01094a1e945b518392c2b96 2026-12-03T01:15:00.000Z 2026-12-03T01:17:00.000Z', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: guesty-webhook-activation
