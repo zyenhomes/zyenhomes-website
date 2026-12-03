@@ -13,6 +13,7 @@ import {planFreshInquiryVersion,verifyV2Receipt} from "./v2-version-artifact.mjs
 import {createGithubPrivacyStore} from "./isolated-privacy-github-store.mjs";
 import {createIsolatedPrivacySettings} from "./isolated-privacy-settings.mjs";
 import {createFreshInquiryRecovery} from "./fresh-inquiry-recovery.mjs";
+import {claimFreshInquiry} from "./claim-fresh-controlled-inquiry.mjs";
 import {verifyRunnerPrivacy} from "./v2-handoff-privacy.mjs";
 
 const repository="zyenhomes/zyenhomes-website";
@@ -83,14 +84,7 @@ export async function executeFreshControlledInquiry({
   sourceCommit:head,now:clock()});
  if(JSON.stringify(await cf.traffic())!==JSON.stringify(active))throw Error("fresh_inquiry_active_version_changed");
  authorizeFreshControlledInquiry({env,head,now:clock()});
- const ref="refs/tags/isolated-fresh-inquiry-"+quote.quoteId;
- const claim=await gitRequest("https://api.github.com/repos/"+repository+"/git/refs",{
-  method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),
-  headers:{"Content-Type":"application/json"},body:JSON.stringify({ref,sha:head})
- });
- if(claim.status!==201)throw Error("fresh_inquiry_claim_unverified_do_not_retry");
- const claimed=await claim.json();
- if(claimed.ref!==ref||claimed.object?.sha!==head)throw Error("fresh_inquiry_claim_unverified_do_not_retry");
+ await claimFreshInquiry({request:gitRequest,head,quoteId:quote.quoteId});
  const candidate=(await cloudflare(versionPlan.url,versionPlan.body)).id;
  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(candidate??""))
   throw Error("fresh_inquiry_candidate_unverified");
@@ -138,7 +132,7 @@ export async function executeFreshControlledInquiry({
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
  try{console.log(JSON.stringify(await executeFreshControlledInquiry({env:process.env,head,transport:fetch})));}catch(error){
-  console.error(/^(?:fresh_inquiry_[a-z_]+|V2_RESTORE_NOT_VERIFIED_EMERGENCY_REQUIRED|isolated_privacy_[a-z_]+)$/.test(error?.message)
+  console.error(/^(?:fresh_inquiry_[a-z_0-9]+|V2_RESTORE_NOT_VERIFIED_EMERGENCY_REQUIRED|isolated_privacy_[a-z_]+)$/.test(error?.message)
    ?error.message:"fresh_inquiry_workflow_failed");
   process.exitCode=1;
  }

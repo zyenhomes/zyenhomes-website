@@ -129,3 +129,39 @@ jobs:
               clock:()=>now,transport:()=>assert.fail("unexpected request")}),/fresh_inquiry_workflow_approval_invalid/);
           }
           NODE
+      - name: Check the single-use GitHub claim and closed-gate anchor offline
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import {claimFreshInquiry} from "./scripts/claim-fresh-controlled-inquiry.mjs";
+          const anchor="a".repeat(40), head="b".repeat(40), staged="c".repeat(40), tree="d".repeat(40);
+          const quoteId="6b11c1eaaa42b330d5b16985", tag="refs/tags/isolated-fresh-inquiry-"+quoteId;
+          const calls=[];
+          let status=201, closed=true;
+          const request=async(url,options)=>{
+            const path=new URL(url).pathname;
+            calls.push(options.method);
+            const data=path.endsWith("/ref/heads/fast-track/nonblocking-inquiry")
+              ? {ref:"refs/heads/fast-track/nonblocking-inquiry",object:{sha:anchor,type:"commit"}}
+              : path.endsWith(anchor) ? {sha:anchor,parents:[{sha:head}],tree:{sha:closed?tree:head}}
+              : path.endsWith(head) ? {sha:head,parents:[{sha:staged}]}
+              : {sha:staged,tree:{sha:tree}};
+            if(options.method==="GET")return {status:200,json:async()=>data};
+            assert.deepEqual(JSON.parse(options.body),{ref:tag,sha:anchor});
+            return {status,json:async()=>({ref:tag,object:{sha:anchor,type:"commit"}})};
+          };
+          assert.deepEqual(await claimFreshInquiry({head,quoteId,request}),{tag,anchor,executionCommit:head});
+          assert.deepEqual(calls,["GET","GET","GET","GET","POST"]);
+          for(const rejected of [403,409,422]){
+            status=rejected;
+            calls.length=0;
+            await assert.rejects(()=>claimFreshInquiry({head,quoteId,request}),
+              {message:"fresh_inquiry_claim_http_"+rejected+"_do_not_retry"});
+            assert.equal(calls.filter(method=>method==="POST").length,1);
+          }
+          closed=false;
+          calls.length=0;
+          await assert.rejects(()=>claimFreshInquiry({head,quoteId,request}),/fresh_inquiry_claim_anchor_invalid/);
+          assert.ok(calls.every(method=>method==="GET"));
+          console.log("PASS: exact closed-gate commit and one quote-scoped claim request");
+          NODE
