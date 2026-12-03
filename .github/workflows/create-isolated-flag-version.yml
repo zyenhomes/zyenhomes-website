@@ -907,7 +907,7 @@ jobs:
           JS
   link_fresh_controlled_quote:
     # Disabled pending explicit approval for the isolated booking update.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'LINK_ONE_FRESH_CONTROLLED_QUOTE ') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'LINK_ONE_FRESH_CONTROLLED_QUOTE ') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
