@@ -4,10 +4,13 @@ import {readFileSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
+import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
+import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 import {QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
-  createIsolatedQuoteStore,runClaimedControlledQuote} from "./controlled-guesty-quote-claim.mjs";
+  CLAIM_REPLACEMENT_QUOTE_SQL,REPLACEMENT_QUOTE_TEST_KEY,
+  createIsolatedReplacementQuoteStore,createIsolatedQuoteStore,runClaimedControlledQuote} from "./controlled-guesty-quote-claim.mjs";
 
 const schema=readFileSync(new URL("../cloudflare/isolated-migrations/0001_controlled_quote_attempt.sql",import.meta.url),"utf8");
 const sha="a".repeat(40),otherSha="b".repeat(40),account="c".repeat(32);
@@ -36,7 +39,7 @@ function fixture(){
     assert.equal(opts.method,"POST");
     queryCalls++;
     const {sql,params}=JSON.parse(opts.body);
-    assert.ok([CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
+    assert.ok([CLAIM_QUOTE_SQL,CLAIM_REPLACEMENT_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
     const results=db.prepare(sql).all(...params);
     const changes=db.prepare("SELECT changes() AS n").get().n;
     return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
@@ -162,3 +165,60 @@ console.log("PASS: persistent single-use quote claim across separate runs and co
 console.log("PASS: uncertain quote outcomes and audit failures cannot release claim");
 console.log("PASS: exact isolated D1 REST target and fail-closed claim verification");
 console.log("PASS: independent SQLite connections race for one quote claim");
+
+function replacementFixture(){
+  const f=fixture();
+  f.db.exec(`
+    CREATE TABLE booking_requests (
+      request_id TEXT PRIMARY KEY, guesty_quote_id TEXT, guesty_sync_status TEXT,
+      guesty_sync_attempt_count INTEGER, guesty_sync_claim_token TEXT, guesty_reference TEXT
+    );
+    CREATE TABLE guesty_inquiry_sync_attempts (request_id TEXT);
+  `);
+  const old=APPROVED_QUOTE;
+  f.db.prepare(`INSERT INTO controlled_quote_attempts
+    (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
+    VALUES (?,?,?,'verified',?,?,?,?,?)`).run(
+      QUOTE_TEST_KEY,old.sourceRun,old.sourceCommit,old.quoteId,old.expiresAt,
+      old.ratePlanId,old.currency,old.totalCents
+    );
+  f.db.prepare("INSERT INTO booking_requests VALUES (?,?,'pending',0,NULL,NULL)")
+    .run(CONTROLLED_REQUEST_ID,old.quoteId);
+  return f;
+}
+
+for(const change of [
+  "UPDATE booking_requests SET guesty_sync_attempt_count=1",
+  "UPDATE booking_requests SET guesty_sync_claim_token='claimed'",
+  "UPDATE booking_requests SET guesty_quote_id='other'",
+  "UPDATE controlled_quote_attempts SET quote_expires_at='2099-01-01T00:00:00Z'",
+  "INSERT INTO guesty_inquiry_sync_attempts SELECT request_id FROM booking_requests",
+]){
+  const blocked=replacementFixture();
+  blocked.db.exec(change);
+  const store=await createIsolatedReplacementQuoteStore(blocked.options);
+  await assert.rejects(()=>runClaimedControlledQuote({...blocked.input,store}),/already_consumed/);
+  assert.equal(blocked.counts().authCalls,0);
+  assert.equal(blocked.counts().quoteCalls,0);
+  blocked.db.close();
+}
+
+{
+  const f=replacementFixture();
+  const old=f.row();
+  const booking=f.db.prepare("SELECT * FROM booking_requests").get();
+  const store=await createIsolatedReplacementQuoteStore(f.options);
+  const results=await Promise.allSettled([
+    runClaimedControlledQuote({...f.input,store}),
+    runClaimedControlledQuote({...f.input,store,runId:"101",commitSha:otherSha}),
+  ]);
+  assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
+  assert.equal(f.counts().authCalls,1);
+  assert.equal(f.counts().quoteCalls,1);
+  assert.deepEqual(f.db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?").get(QUOTE_TEST_KEY),old);
+  assert.deepEqual(f.db.prepare("SELECT * FROM booking_requests").get(),booking);
+  assert.equal(f.db.prepare("SELECT state FROM controlled_quote_attempts WHERE test_key=?")
+    .get(REPLACEMENT_QUOTE_TEST_KEY).state,"verified");
+  f.db.close();
+}
+console.log("PASS: one replacement quote claim, guarded by the expired quote and untouched inquiry audit");

@@ -1,10 +1,30 @@
 // Isolated test quote authorization. No default network transport or CLI.
+import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
 
 // Fixed for the entire approved test, not a per-run or per-commit key.
 // Never delete or reset after an uncertain request.
 export const QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v1";
+export const REPLACEMENT_QUOTE_TEST_KEY="quote-149-tyrolean-20270118-20270120-6-v2";
+export const CLAIM_REPLACEMENT_QUOTE_SQL=`
+INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha)
+SELECT ?,?,?
+FROM controlled_quote_attempts AS prior
+JOIN booking_requests AS booking ON booking.guesty_quote_id=prior.quote_id
+WHERE prior.test_key=? AND prior.state='verified'
+  AND prior.quote_id=? AND prior.quote_expires_at=? AND prior.run_id=? AND prior.commit_sha=?
+  AND prior.rate_plan_id=? AND prior.currency=? AND prior.total_cents=?
+  AND julianday(prior.quote_expires_at)<=julianday('now')
+  AND booking.request_id=? AND booking.guesty_sync_status='pending'
+  AND booking.guesty_sync_attempt_count=0
+  AND booking.guesty_sync_claim_token IS NULL AND booking.guesty_reference IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM guesty_inquiry_sync_attempts AS audit WHERE audit.request_id=booking.request_id
+  )
+ON CONFLICT(test_key) DO NOTHING
+RETURNING test_key,run_id,commit_sha
+`.trim();
 export const CLAIM_QUOTE_SQL=`
 INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha)
 VALUES (?,?,?)
@@ -31,11 +51,23 @@ function validRun(runId,commitSha){
     throw Error("invalid_quote_run_identity");
 }
 
-function exactRow(row,runId,commitSha){
-  return row?.test_key===QUOTE_TEST_KEY&&row.run_id===runId&&row.commit_sha===commitSha;
+function exactRow(row,runId,commitSha,testKey){
+  return row?.test_key===testKey&&row.run_id===runId&&row.commit_sha===commitSha;
 }
 
-export async function createIsolatedQuoteStore({account,token,transport}={}){
+export function createIsolatedQuoteStore(options){
+  return openQuoteStore(options,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,[]);
+}
+
+export function createIsolatedReplacementQuoteStore(options){
+  const prior=APPROVED_QUOTE;
+  return openQuoteStore(options,REPLACEMENT_QUOTE_TEST_KEY,CLAIM_REPLACEMENT_QUOTE_SQL,[
+    QUOTE_TEST_KEY,prior.quoteId,prior.expiresAt,prior.sourceRun,prior.sourceCommit,
+    prior.ratePlanId,prior.currency,String(prior.totalCents),"controlled-149-20270118-20270120-v1"
+  ]);
+}
+
+async function openQuoteStore({account,token,transport}={},testKey,claimSql,claimGuards){
   if(typeof account!=="string"||!/^[a-f0-9]{32}$/i.test(account)||
      typeof token!=="string"||!token.trim()||typeof transport!=="function")
     throw Error("missing_isolated_quote_store");
@@ -67,10 +99,10 @@ export async function createIsolatedQuoteStore({account,token,transport}={}){
   return Object.freeze({
     async claim(runId,commitSha){
       validRun(runId,commitSha);
-      const r=await query(CLAIM_QUOTE_SQL,[QUOTE_TEST_KEY,runId,commitSha]);
+      const r=await query(claimSql,[testKey,runId,commitSha,...claimGuards]);
       if(r.meta.changes===0&&r.results.length===0)return false;
       if(r.meta.changes!==1||r.results.length!==1||
-         !exactRow(r.results[0],runId,commitSha))
+         !exactRow(r.results[0],runId,commitSha,testKey))
         throw Error("quote_claim_result_unverified");
       return true;
     },
@@ -83,17 +115,17 @@ export async function createIsolatedQuoteStore({account,token,transport}={}){
         throw Error("invalid_quote_audit");
       const r=await query(VERIFY_QUOTE_SQL,[
         quote.quoteId,quote.expiresAt,quote.ratePlanId,quote.currency,String(quote.totalCents),
-        QUOTE_TEST_KEY,runId,commitSha
+        testKey,runId,commitSha
       ]);
       if(r.meta.changes!==1||r.results.length!==1||
-         !exactRow(r.results[0],runId,commitSha)||r.results[0].state!=="verified")
+         !exactRow(r.results[0],runId,commitSha,testKey)||r.results[0].state!=="verified")
         throw Error("quote_audit_result_unverified");
     },
     async uncertain(runId,commitSha){
       validRun(runId,commitSha);
-      const r=await query(UNCERTAIN_QUOTE_SQL,[QUOTE_TEST_KEY,runId,commitSha]);
+      const r=await query(UNCERTAIN_QUOTE_SQL,[testKey,runId,commitSha]);
       if(r.meta.changes!==1||r.results.length!==1||
-         !exactRow(r.results[0],runId,commitSha)||r.results[0].state!=="uncertain")
+         !exactRow(r.results[0],runId,commitSha,testKey)||r.results[0].state!=="uncertain")
         throw Error("quote_audit_result_unverified");
     }
   });
