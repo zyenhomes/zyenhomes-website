@@ -2,16 +2,12 @@
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 import {FRESH_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {APPROVED_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
+export {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 export const CONTROLLED_REQUEST_ID="controlled-149-20270118-20270120-v1";
 export const PROPERTY_ID="149-tyrolean";
-export const VERIFIED_FRESH_QUOTE=Object.freeze({
-  quoteId:"6b11c1eaaa42b330d5b16985",expiresAt:"2026-12-04T19:24:26.266Z",
-  sourceRun:"47183562780",sourceCommit:"cd4635ce24a214ec62a2eadb0082a2b2a806184f",
-  ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
-});
 export const LINK_FRESH_QUOTE_SQL=`
 UPDATE booking_requests
 SET guesty_quote_id=?,quote_total_cents=?

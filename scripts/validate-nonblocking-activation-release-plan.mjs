@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {BASELINE_VERSION,DB,TARGET,FLAGS} from "./nonblocking-upload-preflight.mjs";
-import {planRestrictedRelease,verifyDisabledSources,GATE_CHANGES,DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
+import {planFreshRestrictedRelease,planRestrictedRelease,verifyDisabledSources,GATE_CHANGES,DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
 const now=Date.parse(APPROVED_QUOTE.expiresAt)-3600000;
 const iso=t=>new Date(t).toISOString();
 const input={now,start:iso(now+60000),cutoff:iso(now+960000),quoteId:APPROVED_QUOTE.quoteId,ratePlanId:APPROVED_QUOTE.ratePlanId,totalCents:166140,sourceCommit:"a".repeat(40),activeVersion:DISABLED_ACTIVE,recoveryVersion:BASELINE_VERSION,attemptCount:0};
@@ -23,3 +23,22 @@ const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-v
 assert.match(workflow,/execute_controlled_inquiry:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
 assert.ok(!workflow.includes("cloudflare/wrangler.nonblocking-activation-plan.toml.template"));
 console.log("PASS: restricted release plan, exact quote, immutable window bounds, four default gates disabled; no execution authorized");
+
+{
+ const quote=VERIFIED_FRESH_QUOTE;
+ const expiry=Date.parse(quote.expiresAt);
+ const fresh={...input,now:expiry-1000000,start:iso(expiry-900000),cutoff:quote.expiresAt,
+  quoteId:quote.quoteId,ratePlanId:quote.ratePlanId,totalCents:quote.totalCents};
+ const planned=planFreshRestrictedRelease(fresh);
+ assert.equal(planned.quoteId,quote.quoteId);
+ assert.equal(planned.restoreVersion,DISABLED_ACTIVE);
+ assert.equal(planned.historicalRecovery,BASELINE_VERSION);
+ assert.equal(planned.uploadAuthorized,false);
+ assert.equal(planned.deployAuthorized,false);
+ assert.equal(planned.inquiryAuthorized,false);
+ for(const patch of [
+  {start:iso(expiry-479999)},{cutoff:iso(expiry+1)},{quoteId:APPROVED_QUOTE.quoteId},
+  {ratePlanId:"other"},{totalCents:quote.totalCents+1},{attemptCount:1}
+ ])assert.throws(()=>planFreshRestrictedRelease({...fresh,...patch}),/activation_release_plan_invalid/);
+}
+console.log("PASS: fresh quote and expiry bound to a restricted inquiry plan with the disabled recovery version");

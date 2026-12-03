@@ -1,5 +1,5 @@
 // Offline release plan only. Does not write files, start processes or contact services.
-import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {TARGET,DB,FLAGS,ACCOUNT_ID,BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
 export const DISABLED_ACTIVE="673b1e7d-f603-4c4f-9564-c9901cc03717";
 export const GATE_CHANGES=Object.freeze([
@@ -9,12 +9,20 @@ export const GATE_CHANGES=Object.freeze([
  ["cloudflare/guesty-nonblocking-live-test-candidate.js","LIVE_TEST_TRANSPORT_ENABLED"]
 ].map(([path,flag])=>Object.freeze({path,from:"export const "+flag+"=false;",to:"export const "+flag+"=true;"})));
 const canonical=s=>typeof s==="string"&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString()===s;
-export function planRestrictedRelease({start,cutoff,now=Date.now(),quoteId,ratePlanId,totalCents,sourceCommit,activeVersion,recoveryVersion,attemptCount}={}){
+export function planRestrictedRelease(input){
+ return planRelease(input,APPROVED_QUOTE,120000);
+}
+
+export function planFreshRestrictedRelease(input){
+ return planRelease(input,VERIFIED_FRESH_QUOTE,480000);
+}
+
+function planRelease({start,cutoff,now=Date.now(),quoteId,ratePlanId,totalCents,sourceCommit,activeVersion,recoveryVersion,attemptCount}={},quote,minWindowMs){
  if(!Number.isFinite(now)||!canonical(start)||!canonical(cutoff)||
     Date.parse(start)<now||Date.parse(cutoff)<=Date.parse(start)||
-    Date.parse(cutoff)-Date.parse(start)>900000||Date.parse(cutoff)-Date.parse(start)<120000||
-    Date.parse(cutoff)>Date.parse(APPROVED_QUOTE.expiresAt)||
-    quoteId!==APPROVED_QUOTE.quoteId||ratePlanId!==APPROVED_QUOTE.ratePlanId||totalCents!==APPROVED_QUOTE.totalCents||
+    Date.parse(cutoff)-Date.parse(start)>900000||Date.parse(cutoff)-Date.parse(start)<minWindowMs||
+    Date.parse(cutoff)>Date.parse(quote.expiresAt)||
+    quoteId!==quote.quoteId||ratePlanId!==quote.ratePlanId||totalCents!==quote.totalCents||
     !/^[a-f0-9]{40}$/.test(sourceCommit??"")||activeVersion!==DISABLED_ACTIVE||recoveryVersion!==BASELINE_VERSION||attemptCount!==0)
   throw Error("activation_release_plan_invalid");
  return Object.freeze({sourceCommit,worker:TARGET,databaseId:DB,quoteId,ratePlanId,totalCents,start,cutoff,
