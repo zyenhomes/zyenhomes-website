@@ -1671,7 +1671,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: d8e929c66309b071a58339a2c8d5025e3477f1de
+          ref: 734b46ba6d4389fed7f74b16406e27d0030d90c4
           path: reviewed-oauth-source
       - uses: actions/setup-node@v4
         with:
@@ -1682,7 +1682,7 @@ jobs:
         run: |
           set -euo pipefail
           reviewed="$PWD/reviewed-oauth-source"
-          test "$(git -C "$reviewed" rev-parse HEAD)" = d8e929c66309b071a58339a2c8d5025e3477f1de
+          test "$(git -C "$reviewed" rev-parse HEAD)" = 734b46ba6d4389fed7f74b16406e27d0030d90c4
           stage="$RUNNER_TEMP/oauth-probe"
           toolchain="$RUNNER_TEMP/oauth-toolchain"
           mkdir "$stage" "$toolchain"
@@ -1693,7 +1693,7 @@ jobs:
           npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
           test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
           (cd "$stage" && node "$toolchain/node_modules/wrangler/bin/wrangler.js" versions upload --dry-run --config wrangler.toml --outdir "$stage/bundle")
-          printf '%s  %s\n' 5487a8b0f2da503ee037e7736a956469e1b4af12d01094a1e945b518392c2b96 "$stage/bundle/guesty-isolated-oauth-probe-worker.js" | sha256sum -c -
+          printf '%s  %s\n' 4208a6c4ff0c35f36e0b7d33a7cd1f171b9631e0d7bfd57efcf8fdb12a997286 "$stage/bundle/guesty-isolated-oauth-probe-worker.js" | sha256sum -c -
       - name: Create and verify one undeployed version
         env:
           APPROVAL: ${{ inputs.confirmation }}

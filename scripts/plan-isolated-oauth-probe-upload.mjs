@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { SECRET_SOURCE } from "./controlled-activation-artifact.mjs";
 import { TARGET } from "./nonblocking-upload-preflight.mjs";
 
-export const PROBE_SOURCE = "d8e929c66309b071a58339a2c8d5025e3477f1de";
-export const PROBE_CHECKSUM = "5487a8b0f2da503ee037e7736a956469e1b4af12d01094a1e945b518392c2b96";
+export const PROBE_SOURCE = "734b46ba6d4389fed7f74b16406e27d0030d90c4";
+export const PROBE_CHECKSUM = "4208a6c4ff0c35f36e0b7d33a7cd1f171b9631e0d7bfd57efcf8fdb12a997286";
 const entry = "guesty-isolated-oauth-probe-worker.js";
 const oauthBindings = ["GUESTY_OPEN_API_CLIENT_ID", "GUESTY_OPEN_API_CLIENT_SECRET"];
 const ingress = "GUESTY_ISOLATED_OAUTH_PROBE_TOKEN";
@@ -27,7 +27,7 @@ export function planIsolatedOAuthProbeUpload({ account, source, bundle, start, c
   oauthSource, ingressSource, approvedIngressVersion
 }) {
   if (!/^[a-f0-9]{32}$/.test(account ?? "") || source !== PROBE_SOURCE ||
-      !Buffer.isBuffer(bundle) || bundle.length !== 7214 ||
+      !Buffer.isBuffer(bundle) || bundle.length !== 7215 ||
       createHash("sha256").update(bundle).digest("hex") !== PROBE_CHECKSUM) {
     throw Error("oauth_probe_upload_artifact_unverified");
   }
