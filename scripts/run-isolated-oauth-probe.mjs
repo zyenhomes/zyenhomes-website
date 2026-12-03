@@ -7,9 +7,9 @@ import { TARGET } from "./nonblocking-upload-preflight.mjs";
 import { DISABLED_ACTIVE } from "./controlled-activation-release-plan.mjs";
 import { verifyRunnerPrivacy } from "./v2-handoff-privacy.mjs";
 
-export const OAUTH_PROBE_CANDIDATE = "b06efa3f-9bf9-4bcc-abe0-2d911b94dc95";
-export const OAUTH_PROBE_START = "2026-12-03T01:45:00.000Z";
-export const OAUTH_PROBE_CUTOFF = "2026-12-03T01:47:00.000Z";
+export const OAUTH_PROBE_CANDIDATE = "90a3df63-6206-4e08-9a51-dee6976decfa";
+export const OAUTH_PROBE_START = "2026-12-03T00:30:00.000Z";
+export const OAUTH_PROBE_CUTOFF = "2026-12-03T00:32:00.000Z";
 const start = Date.parse(OAUTH_PROBE_START);
 const plan = Object.freeze({
   worker: TARGET, baselineVersion: DISABLED_ACTIVE, source: PROBE_SOURCE, checksum: PROBE_CHECKSUM,
