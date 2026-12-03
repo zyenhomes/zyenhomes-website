@@ -27,7 +27,7 @@ RETURNING test_key,run_id,commit_sha
 `.trim();
 export const READ_REPLACEMENT_QUOTE_GUARDS_SQL=`
 SELECT
-  EXISTS (SELECT 1 FROM controlled_quote_attempts WHERE test_key=?) AS replacement_exists,
+  replacement.test_key IS NOT NULL AS replacement_exists,
   EXISTS (
     SELECT 1 FROM controlled_quote_attempts
     WHERE test_key=? AND state='verified' AND quote_id=? AND quote_expires_at=?
@@ -49,7 +49,12 @@ SELECT
   ) AS booking_no_reference,
   NOT EXISTS (
     SELECT 1 FROM guesty_inquiry_sync_attempts WHERE request_id=?
-  ) AS inquiry_audit_empty
+  ) AS inquiry_audit_empty,
+  replacement.state, replacement.run_id, replacement.commit_sha,
+  replacement.quote_id, replacement.quote_expires_at, replacement.rate_plan_id,
+  replacement.currency, replacement.total_cents
+FROM (SELECT 1)
+LEFT JOIN controlled_quote_attempts AS replacement ON replacement.test_key=?
 `.trim();
 export const CLAIM_QUOTE_SQL=`
 INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha)
@@ -127,7 +132,7 @@ async function openQuoteStore({account,token,transport}={},testKey,claimSql,clai
       async inspectClaimGuards(){
         const requestId=claimGuards.at(-1);
         const r=await query(READ_REPLACEMENT_QUOTE_GUARDS_SQL,[
-          testKey,...claimGuards,APPROVED_QUOTE.quoteId,requestId,requestId,requestId,requestId
+          ...claimGuards,APPROVED_QUOTE.quoteId,requestId,requestId,requestId,requestId,testKey
         ]);
         const row=r.results[0];
         const fields=["replacement_exists","exact_expired_quote","booking_quote_link",
@@ -135,7 +140,24 @@ async function openQuoteStore({account,token,transport}={},testKey,claimSql,clai
         if(r.meta.changes!==0||r.results.length!==1||
            !fields.every(field=>row[field]===0||row[field]===1))
           throw Error("replacement_quote_diagnostic_unverified");
-        return Object.fromEntries(fields.map(field=>[field,row[field]===1]));
+        const guards=Object.fromEntries(fields.map(field=>[field,row[field]===1]));
+        if(!guards.replacement_exists)return {...guards,replacement:null};
+        if(!["claimed","uncertain","verified"].includes(row.state)||
+           !/^[0-9]{1,30}$/.test(row.run_id??"")||!/^[a-f0-9]{40}$/.test(row.commit_sha??""))
+          throw Error("replacement_quote_audit_identity_unverified");
+        const replacement={state:row.state,sourceRun:row.run_id,sourceCommit:row.commit_sha};
+        if(row.state==="verified"){
+          if(!/^[a-f0-9]{24}$/i.test(row.quote_id??"")||
+             !Number.isFinite(Date.parse(row.quote_expires_at))||
+             !/^[a-z0-9_-]{1,128}$/i.test(row.rate_plan_id??"")||
+             row.currency!=="CAD"||!Number.isSafeInteger(row.total_cents)||row.total_cents<=0)
+            throw Error("replacement_quote_audit_metadata_unverified");
+          Object.assign(replacement,{
+            quoteId:row.quote_id,expiresAt:row.quote_expires_at,ratePlanId:row.rate_plan_id,
+            currency:row.currency,totalCents:row.total_cents
+          });
+        }
+        return {...guards,replacement};
       }
     }:{}),
     async claim(runId,commitSha){

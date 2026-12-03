@@ -256,10 +256,21 @@ console.log("PASS: one replacement quote claim, guarded by the expired quote and
   assert.deepEqual(ready,{
     replacement_exists:false,exact_expired_quote:true,booking_quote_link:true,
     booking_pending_unused:true,booking_unclaimed:true,booking_no_reference:true,
-    inquiry_audit_empty:true
+    inquiry_audit_empty:true,replacement:null
   });
   f.db.exec("UPDATE booking_requests SET guesty_reference=''");
   assert.deepEqual(await store.inspectClaimGuards(),{...ready,booking_no_reference:false});
+  f.db.exec("UPDATE booking_requests SET guesty_reference=NULL");
+  assert.equal(await store.claim(f.input.runId,sha),true);
+  const source={sourceRun:f.input.runId,sourceCommit:sha};
+  assert.deepEqual((await store.inspectClaimGuards()).replacement,{state:"claimed",...source});
+  const quote={quoteId:"1234567890abcdef12345678",expiresAt:"2027-01-01T00:00:00.000Z",
+    ratePlanId:"test-rate-plan",currency:"CAD",totalCents:12345};
+  await store.verified(f.input.runId,sha,quote);
+  assert.deepEqual((await store.inspectClaimGuards()).replacement,{state:"verified",...source,...quote});
+  f.db.exec("UPDATE controlled_quote_attempts SET state='uncertain' WHERE test_key='"+
+    REPLACEMENT_QUOTE_TEST_KEY+"'");
+  assert.deepEqual((await store.inspectClaimGuards()).replacement,{state:"uncertain",...source});
   assert.equal(f.counts().authCalls,0);
   assert.equal(f.counts().quoteCalls,0);
   f.db.close();
