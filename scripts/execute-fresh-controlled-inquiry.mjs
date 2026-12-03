@@ -33,11 +33,42 @@ export function authorizeFreshControlledInquiry({env,head,now=Date.now()}={}){
  return {checksum,start,cutoff,plan};
 }
 
+// Expose only fixed error families and explicitly enumerated privacy field names.
+const publicError=/^(?:fresh_inquiry_[a-z_0-9]+|isolated_privacy_[a-z_]+|v2_version_(?:receipt|bindings)_invalid|v2_execution_failed_do_not_retry|V2_RESTORE_NOT_VERIFIED_EMERGENCY_REQUIRED|activation_release_plan_invalid|approved_quote_audit_mismatch|verified_unexpired_quote_required|controlled_record_(?:mismatch|not_ready))$/;
+const privacyFields=new Set(["observability","logs","invocation_logs","traces","logpush",
+ "tail_consumers","log_destinations","trace_destinations","agents","issues"]);
+
+export function freshInquiryFailureCode(error){
+ const message=error?.message;
+ if(typeof message!=="string"||message.length>250)return "fresh_inquiry_workflow_failed";
+ if(publicError.test(message))return message;
+ const prefix="v2_handoff_privacy_unverified:";
+ if(message.startsWith(prefix)){
+  const fields=message.slice(prefix.length).split(",");
+  if(fields.length<=privacyFields.size&&fields.every(field=>privacyFields.has(field)))return message;
+ }
+ if(/^v2_cf_http_failure:[a-z_]+:[1-5][0-9]{2}:[0-9]{1,8}$/.test(message))
+  return message;
+ return "fresh_inquiry_workflow_failed";
+}
+
 export async function executeFreshControlledInquiry({
- env,head,transport,clock=Date.now,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+ env,head,transport,clock=Date.now,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
+ report=()=>{}
 }={}){
  const {checksum,start,cutoff,plan}=authorizeFreshControlledInquiry({env,head,now:clock()});
  verifyRunnerPrivacy(env);
+ const phase=async(name,action)=>{
+  report({phase:name,status:"started"});
+  try{
+   const value=await action();
+   report({phase:name,status:"passed"});
+   return value;
+  }catch(error){
+   report({phase:name,status:"failed",code:freshInquiryFailureCode(error)});
+   throw error;
+  }
+ };
  const {GITHUB_TOKEN:gitToken,GITHUB_RUN_ID:runId,CLOUDFLARE_ACCOUNT_ID:account,
   CLOUDFLARE_ISOLATED_UPLOAD_TOKEN:token,ISOLATED_PRIVACY_RECOVERY_KEY:key,
   GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN:inquiryToken,FRESH_INQUIRY_BUILD_DIR:dir}=env;
@@ -48,7 +79,7 @@ export async function executeFreshControlledInquiry({
  const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
  const bundle=readFileSync(join(dir,"bundle","guesty-nonblocking-isolated-worker-candidate.js"));
  const staged=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
- staged.verifyFreshInquiryBuild({head,receipt,bundle,checksum});
+ await phase("verify_artifact",()=>staged.verifyFreshInquiryBuild({head,receipt,bundle,checksum}));
 
  const authenticate=secret=>(url,options)=>transport(url,{
   ...options,headers:{...options.headers,Authorization:"Bearer "+secret,Accept:"application/json"}
@@ -58,14 +89,16 @@ export async function executeFreshControlledInquiry({
  const store=createGithubPrivacyStore({request:gitRequest,baseSha:head,accountId:account,
   key:key?.trim().toLowerCase()});
  const settings=createIsolatedPrivacySettings({accountId:account,request:cfRequest});
- const recovery=createFreshInquiryRecovery({accountId:account,store,settings,operations:{
+ const recovery=createFreshInquiryRecovery({accountId:account,store,settings,report,operations:{
   recover:candidate=>cf.recover({...candidate,runtimeTransport:transport})
  }});
- if(await store.load()!==null)throw Error("fresh_inquiry_checkpoint_pending");
- const active=await cf.traffic();
+ await phase("verify_recovery_store",async()=>{
+  if(await store.load()!==null)throw Error("fresh_inquiry_checkpoint_pending");
+ });
+ const active=await phase("read_active_worker",()=>cf.traffic());
  if(active.version!==DISABLED_ACTIVE)throw Error("fresh_inquiry_active_version_invalid");
- await cf.verifyRestore();
- await cf.readback({ratePlanId:quote.ratePlanId,guest});
+ await phase("verify_original_and_recovery_versions",()=>cf.verifyRestore());
+ await phase("verify_preupload_booking",()=>cf.readback({ratePlanId:quote.ratePlanId,guest}));
 
  const base="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers";
  async function cloudflare(url,body){
@@ -84,31 +117,36 @@ export async function executeFreshControlledInquiry({
   sourceCommit:head,now:clock()});
  if(JSON.stringify(await cf.traffic())!==JSON.stringify(active))throw Error("fresh_inquiry_active_version_changed");
  authorizeFreshControlledInquiry({env,head,now:clock()});
- await claimFreshInquiry({request:gitRequest,head,quoteId:quote.quoteId});
- const candidate=(await cloudflare(versionPlan.url,versionPlan.body)).id;
+ await phase("claim_one_inquiry",()=>claimFreshInquiry({request:gitRequest,head,quoteId:quote.quoteId}));
+ const candidate=(await phase("upload_undeployed_candidate",()=>cloudflare(versionPlan.url,versionPlan.body))).id;
  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(candidate??""))
   throw Error("fresh_inquiry_candidate_unverified");
- verifyV2Receipt({version:await cloudflare(base+"/workers/"+TARGET+"/versions/"+candidate+"?include=modules"),
-  plan:versionPlan,candidate});
+ await phase("verify_candidate_receipt",async()=>verifyV2Receipt({
+  version:await cloudflare(base+"/workers/"+TARGET+"/versions/"+candidate+"?include=modules"),
+  plan:versionPlan,candidate}));
  if(JSON.stringify(await cf.traffic())!==JSON.stringify(active))throw Error("fresh_inquiry_active_version_changed");
  const ops=cf.operations({candidate,checksum,flags,guest,ratePlanId:quote.ratePlanId,
   inquiryToken,runtimeTransport:transport,mode:"inquiry"});
- const result=await recovery.execute({runId,candidate:{candidate,checksum,flags,restoreVersion:DISABLED_ACTIVE},
-  operation:()=>staged.runFreshInquirySequence({
+ const result=await phase("execute_with_recovery_checkpoint",()=>recovery.execute({runId,candidate:{candidate,checksum,flags,restoreVersion:DISABLED_ACTIVE},
+  operation:mode=>{
+   report({phase:"privacy_settings_applied",status:"passed",mode:mode==="explicit_disabled_flags"
+    ?"explicit_disabled_flags":"omitted_after_acknowledged_patch"});
+   return staged.runFreshInquirySequence({
    head,receipt,bundle,checksum,start,cutoff,guest,runId,token:inquiryToken,transport,clock,
    async preflight(){
     const current=await cf.traffic();
-    await cf.verifyRestore();
-    await cf.verifyPrivacy();
-    const record=await cf.readback({ratePlanId:quote.ratePlanId,guest});
+    await phase("verify_rollback_baseline",()=>cf.verifyRestore());
+    await phase("verify_paired_worker_privacy",()=>cf.verifyPrivacy());
+    const record=await phase("recheck_booking_and_audit",()=>cf.readback({ratePlanId:quote.ratePlanId,guest}));
     return {activeVersion:current.version,recoveryVersion:BASELINE_VERSION,attemptCount:0,record};
    },
-   async waitForStart(){
+   waitForStart:()=>phase("wait_for_approved_start",async()=>{
     const wait=Date.parse(start)-clock();
     if(wait>60000)throw Error("fresh_inquiry_start_not_ready");
     if(wait>0)await sleep(wait+50);
-   },
-   deploy:ops.deploy,verifyBeforeInvocation:ops.verifyBeforeInvocation,
+   }),
+   deploy:()=>phase("activate_and_verify_worker",ops.deploy),
+   verifyBeforeInvocation:()=>phase("verify_active_runtime_and_privacy",ops.verifyBeforeInvocation),
    verifyAudit:async approval=>{
     const db=cf.binding();
     const record=await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(CONTROLLED_REQUEST_ID).first();
@@ -123,17 +161,18 @@ export async function executeFreshControlledInquiry({
      audit.claim_token===approval.claimToken&&audit.outcome==="manual_review"&&
      /^[a-f0-9]{24}$/i.test(audit.guesty_reference??"")&&!!audit.completed_at;
    },
-   restore:ops.restore,verifyDisabled:ops.verifyDisabled
-  })
- });
+   restore:()=>phase("restore_original_worker",ops.restore),
+   verifyDisabled:()=>phase("verify_original_worker_disabled",ops.verifyDisabled)
+   });
+  }
+ }));
  return {candidate,quoteId:quote.quoteId,...result,restored:true};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
- try{console.log(JSON.stringify(await executeFreshControlledInquiry({env:process.env,head,transport:fetch})));}catch(error){
-  console.error(/^(?:fresh_inquiry_[a-z_0-9]+|V2_RESTORE_NOT_VERIFIED_EMERGENCY_REQUIRED|isolated_privacy_[a-z_]+)$/.test(error?.message)
-   ?error.message:"fresh_inquiry_workflow_failed");
+ try{console.log(JSON.stringify(await executeFreshControlledInquiry({env:process.env,head,transport:fetch,report:event=>console.log(JSON.stringify(event))})));}catch(error){
+  console.error(freshInquiryFailureCode(error));
   process.exitCode=1;
  }
 }

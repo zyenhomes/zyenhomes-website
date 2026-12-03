@@ -165,3 +165,17 @@ jobs:
           assert.ok(calls.every(method=>method==="GET"));
           console.log("PASS: exact closed-gate commit and one quote-scoped claim request");
           NODE
+      - name: Check sanitized inquiry failure diagnostics offline
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import {freshInquiryFailureCode as code} from "./scripts/execute-fresh-controlled-inquiry.mjs";
+          for(const observed of ["v2_handoff_privacy_unverified:observability,logs,invocation_logs",
+            "activation_release_plan_invalid","v2_version_receipt_invalid",
+            "v2_cf_http_failure:deployment_read:403:10000","fresh_inquiry_claim_http_403_do_not_retry"])
+            assert.equal(code(new Error(observed)),observed);
+          for(const secret of ["Bearer do-not-log-this","v2_handoff_privacy_unverified:test@example.invalid",
+            "v2_cf_http_failure:deployment_read:403:private data","v2_handoff_privacy_unverified:"])
+            assert.equal(code(new Error(secret)),"fresh_inquiry_workflow_failed");
+          console.log("PASS: exact allowlisted privacy checks and sanitized HTTP failure codes");
+          NODE

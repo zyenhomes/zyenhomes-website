@@ -19,7 +19,7 @@ function validateCandidate(value){
  return value;
 }
 
-export function createFreshInquiryRecovery({accountId,store,settings,operations}={}){
+export function createFreshInquiryRecovery({accountId,store,settings,operations,report=()=>{}}={}){
  if(!/^[a-f0-9]{32}$/.test(accountId??"")||typeof store?.save!=="function"||
     typeof store?.load!=="function"||typeof store?.clear!=="function"||
     typeof settings?.temporarilyDisable!=="function"||typeof settings?.restore!=="function"||
@@ -55,6 +55,7 @@ export function createFreshInquiryRecovery({accountId,store,settings,operations}
     const saved=await store.load();
     validateCheckpoint(saved,runId);
     if(!isDeepStrictEqual(saved.checkpoint,checkpoint))throw Error("fresh_inquiry_checkpoint_persistence_unverified");
+    report({phase:"verify_saved_recovery_checkpoint",status:"passed"});
    },
    operation,
    async beforeRestore(){
