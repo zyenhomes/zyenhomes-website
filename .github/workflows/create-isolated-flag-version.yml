@@ -1955,3 +1955,30 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
           ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+
+  recover_fresh_controlled_inquiry:
+    # Closed until a candidate-specific independent recovery is authorized.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'RECOVER_FRESH_CONTROLLED_INQUIRY ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Restore and verify isolated traffic and privacy using the saved checkpoint
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/recover-fresh-controlled-inquiry.mjs

@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { createGithubPrivacyStore } from "./isolated-privacy-github-store.mjs";
 import { createPrivacyRecovery } from "./isolated-privacy-recovery.mjs";
+import {createFreshInquiryRecovery} from "./fresh-inquiry-recovery.mjs";
+import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
+import {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import { TARGET } from "./nonblocking-upload-preflight.mjs";
 
 const baseSha = "a".repeat(40);
@@ -105,3 +108,46 @@ commits.set(head, saved);
 head = undefined;
 await assert.rejects(openRunner().recover("400"), /ref_missing/);
 console.log("PASS: encrypted Git checkpoint, independent recovery, competing writes, and fail-closed restart");
+
+head=saved.sha;
+commits.set(head,saved);
+assert.equal(await openRunner().recover("400"),true);
+const inquiry={
+ candidate:"bcad4d2f-98a9-4c18-a336-2a1006edcb42",checksum:"7".repeat(64),restoreVersion:DISABLED_ACTIVE,
+ flags:{GUESTY_CONTROLLED_V2_QUOTE_ID:VERIFIED_FRESH_QUOTE.quoteId,
+  GUESTY_CONTROLLED_V2_RATE_PLAN_ID:VERIFIED_FRESH_QUOTE.ratePlanId,
+  GUESTY_V2_AUTH_MODE:"worker_oauth",GUESTY_V2_REGISTRATION_ENABLED:"false"}
+};
+const steps=[];
+let repaired=false;
+const openInquiryRunner=()=>createFreshInquiryRecovery({
+ accountId,store:store(),settings:{
+  async temporarilyDisable({saveCheckpoint,operation}){
+   await saveCheckpoint({...checkpoint,schema:2});
+   steps.push("privacy disabled");
+   return operation();
+  },
+  async restore(record){
+   assert.deepEqual(record.inquiry,inquiry);
+   steps.push("privacy restored");
+  }
+ },operations:{
+  async recover(candidate){
+   steps.push("traffic checked");
+   assert.deepEqual(candidate,inquiry);
+   return repaired;
+  }
+ }
+});
+await assert.rejects(()=>openInquiryRunner().execute({runId:"500",candidate:inquiry,
+ operation:async()=>{steps.push("candidate active");throw Error("simulated runner loss");}}),/runner loss/);
+assert.equal((await store().load()).runId,"500");
+await assert.rejects(()=>openInquiryRunner().recover("501"),/checkpoint_mismatch/);
+await assert.rejects(()=>openInquiryRunner().recover("500"),/traffic_restore_unverified/);
+assert.deepEqual(steps,["privacy disabled","candidate active","traffic checked"]);
+assert.equal((await store().load()).runId,"500");
+repaired=true;
+assert.equal(await openInquiryRunner().recover("500"),true);
+assert.deepEqual(steps.slice(-2),["traffic checked","privacy restored"]);
+assert.equal(await store().load(),null);
+console.log("PASS: separate runner restores inquiry traffic and then privacy from an encrypted checkpoint");
