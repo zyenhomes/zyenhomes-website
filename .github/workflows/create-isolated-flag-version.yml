@@ -905,6 +905,57 @@ jobs:
           console.log("PASS: isolated pending booking record verified");
           console.log(JSON.stringify(record));
           JS
+  link_fresh_controlled_quote:
+    # Disabled pending explicit approval for the isolated booking update.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'LINK_ONE_FRESH_CONTROLLED_QUOTE ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the isolated booking update offline
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Link the verified quote to one pending isolated booking
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {openControlledBookingStore,VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-record.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||
+             process.env.APPROVAL!=="LINK_ONE_FRESH_CONTROLLED_QUOTE "+head+" "+VERIFIED_FRESH_QUOTE.quoteId)
+            throw Error("fresh_quote_link_approval_required");
+          if(Date.parse(VERIFIED_FRESH_QUOTE.expiresAt)<=Date.now())throw Error("fresh_quote_expired");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const result=await store.linkFreshQuote({
+            guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}
+          });
+          console.log(JSON.stringify(result));
+          JS
   inspect_prepared_inquiry:
     if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_PREPARED_CONTROLLED_INQUIRY' }}
     runs-on: ubuntu-latest

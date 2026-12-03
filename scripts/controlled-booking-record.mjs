@@ -1,12 +1,35 @@
 // Isolated-only booking record preparation. No implicit network or CLI.
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {assertApprovedAudit} from "./controlled-booking-identity.mjs";
+import {FRESH_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {APPROVED_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
 export const CONTROLLED_REQUEST_ID="controlled-149-20270118-20270120-v1";
 export const PROPERTY_ID="149-tyrolean";
+export const VERIFIED_FRESH_QUOTE=Object.freeze({
+  quoteId:"6b11c1eaaa42b330d5b16985",expiresAt:"2026-12-04T19:24:26.266Z",
+  sourceRun:"47183562780",sourceCommit:"cd4635ce24a214ec62a2eadb0082a2b2a806184f",
+  ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
+});
+export const LINK_FRESH_QUOTE_SQL=`
+UPDATE booking_requests
+SET guesty_quote_id=?,quote_total_cents=?
+WHERE request_id=? AND property_id=? AND check_in=? AND check_out=? AND guests=?
+  AND guest_name=? AND guest_email=? AND guest_phone=?
+  AND guesty_quote_id=? AND quote_total_cents=? AND quote_currency='CAD'
+  AND request_status='received' AND guesty_sync_status='pending' AND marketing_consent=0
+  AND guesty_sync_attempt_count=0 AND guesty_sync_claim_token IS NULL AND guesty_reference IS NULL
+  AND NOT EXISTS (SELECT 1 FROM guesty_inquiry_sync_attempts WHERE request_id=?)
+  AND NOT EXISTS (SELECT 1 FROM booking_requests WHERE guesty_quote_id=?)
+  AND EXISTS (
+    SELECT 1 FROM controlled_quote_attempts
+    WHERE test_key=? AND state='verified' AND quote_id=? AND quote_expires_at=?
+      AND rate_plan_id=? AND currency='CAD' AND total_cents=? AND run_id=? AND commit_sha=?
+      AND julianday(quote_expires_at)>julianday('now')
+  )
+RETURNING request_id,guesty_quote_id,quote_total_cents
+`.trim();
 export const REQUIRED_BOOKING_COLUMNS=Object.freeze([
   "request_id","property_id","guest_name","guest_email","guest_phone",
   "check_in","check_out","guests","message","quote_total_cents","quote_currency",
@@ -123,6 +146,24 @@ export async function openControlledBookingStore({account,token,transport}={}){
         throw Error("controlled_record_mismatch");
       return Object.freeze({quoteId:a.quote_id,ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,
         currency:"CAD",totalCents:a.total_cents});
+    },
+    async linkFreshQuote({guest,expected=VERIFIED_FRESH_QUOTE}={}){
+      const contactInfo=contact(guest,expected.quoteId);
+      const status=await preflight();
+      if(status.quoteAttempts!==1||status.bookingRecords!==1)throw Error("controlled_record_not_ready");
+      const r=await query(LINK_FRESH_QUOTE_SQL,[
+        expected.quoteId,String(expected.totalCents),CONTROLLED_REQUEST_ID,PROPERTY_ID,
+        TEST_BOOKING.checkIn,TEST_BOOKING.checkOut,String(TEST_BOOKING.guests),
+        contactInfo.name,contactInfo.email,contactInfo.phone,
+        APPROVED_QUOTE.quoteId,String(APPROVED_QUOTE.totalCents),CONTROLLED_REQUEST_ID,expected.quoteId,
+        FRESH_QUOTE_TEST_KEY,expected.quoteId,expected.expiresAt,expected.ratePlanId,
+        String(expected.totalCents),expected.sourceRun,expected.sourceCommit
+      ]);
+      const row=r.results[0];
+      if(r.meta.changes!==1||r.results.length!==1||row.request_id!==CONTROLLED_REQUEST_ID||
+         row.guesty_quote_id!==expected.quoteId||row.quote_total_cents!==expected.totalCents)
+        throw Error("fresh_quote_link_unverified_do_not_retry");
+      return Object.freeze({requestId:row.request_id,quoteId:row.guesty_quote_id,totalCents:row.quote_total_cents});
     },
     async inspectInquiryAudit(){
       const status=await preflight();

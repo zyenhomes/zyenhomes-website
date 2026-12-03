@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,openControlledBookingStore} from "./controlled-booking-record.mjs";
+import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
+import {FRESH_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,LINK_FRESH_QUOTE_SQL,VERIFIED_FRESH_QUOTE,openControlledBookingStore} from "./controlled-booking-record.mjs";
 const account="a".repeat(32),root="https://api.cloudflare.com/client/v4/accounts/"+account+"/d1/database/"+DB;
 const quoteId="1234567890abcdef12345678";
 const input={approvedQuoteId:quoteId,guest:{email:"test@example.invalid",phone:"+14165550100"}};
@@ -22,10 +23,10 @@ function fixture(){
     }
     assert.equal(url,root+"/query");assert.equal(opts.method,"POST");
     const {sql,params}=JSON.parse(opts.body);
-    if(sql===INSERT_RECORD_SQL)writes++;
+    if(sql===INSERT_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL)writes++;
     else assert.ok(sql.startsWith("SELECT "));
     const results=db.prepare(sql).all(...params);
-    const changes=sql===INSERT_RECORD_SQL?db.prepare("SELECT changes() AS n").get().n:0;
+    const changes=sql===INSERT_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL?db.prepare("SELECT changes() AS n").get().n:0;
     return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
   }};
   function seed({state="verified",expiry=new Date(Date.now()+600000).toISOString(),id=quoteId}={}){
@@ -103,3 +104,34 @@ assert.deepEqual(await store.inspectInquiryAudit(),{syncStatus:"pending",attempt
 await assert.rejects(()=>store.readPreparedRecord({...input,expectedAudit:APPROVED_QUOTE}));
 assert.equal(f.writes(),1);f.db.close();
 console.log("PASS: prepared inquiry audit is read only and exact quote provenance is required when supplied");
+
+for(const scenario of ["expired","wrong run","prior inquiry","different contact","valid"]){
+  const f=fixture();
+  f.seed();
+  const store=await openControlledBookingStore(f.options);
+  await store.prepareRecord(input);
+  f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?,quote_total_cents=?")
+    .run(APPROVED_QUOTE.quoteId,APPROVED_QUOTE.totalCents);
+  const expected={...VERIFIED_FRESH_QUOTE,expiresAt:new Date(Date.now()+(scenario==="expired"?-1000:600000)).toISOString()};
+  f.db.prepare(`INSERT INTO controlled_quote_attempts
+    (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
+    VALUES (?,?,?,'verified',?,?,?,?,?)`).run(FRESH_QUOTE_TEST_KEY,
+    scenario==="wrong run"?"42":expected.sourceRun,expected.sourceCommit,
+    expected.quoteId,expected.expiresAt,expected.ratePlanId,expected.currency,expected.totalCents);
+  if(scenario==="prior inquiry")f.db.exec("UPDATE booking_requests SET guesty_sync_attempt_count=1");
+  const options={expected,guest:scenario==="different contact"?{...input.guest,email:"other@example.invalid"}:input.guest};
+  const readBooking=()=>f.db.prepare("SELECT * FROM booking_requests").get();
+  const before=readBooking();
+  const audits=f.db.prepare("SELECT * FROM controlled_quote_attempts ORDER BY test_key").all();
+  if(scenario==="valid"){
+    const results=await Promise.allSettled([store.linkFreshQuote(options),store.linkFreshQuote(options)]);
+    assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
+    assert.deepEqual(readBooking(),{...before,guesty_quote_id:expected.quoteId,quote_total_cents:expected.totalCents});
+  }else{
+    await assert.rejects(()=>store.linkFreshQuote(options),/fresh_quote_link_unverified/);
+    assert.deepEqual(readBooking(),before);
+  }
+  assert.deepEqual(f.db.prepare("SELECT * FROM controlled_quote_attempts ORDER BY test_key").all(),audits);
+  f.db.close();
+}
+console.log("PASS: one atomic fresh-quote link preserves booking state and prior audit history");
