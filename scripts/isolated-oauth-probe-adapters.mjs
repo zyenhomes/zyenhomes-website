@@ -53,6 +53,24 @@ export function oauthProbeVersionClaimRef(candidate, checksum) {
   return "refs/tags/isolated-oauth-probe-version-" + candidate + "-" + checksum;
 }
 
+// The probe rejects GET before reading credentials or calling Guesty.
+export async function waitForOAuthProbeRoute({ transport, requireWindow, sleep }) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    requireWindow();
+    const response = await transport(ISOLATED_OAUTH_URL, {
+      method: "GET", headers: { Accept: "application/json" }, cache: "no-store",
+      redirect: "error", signal: AbortSignal.timeout(3_000)
+    }).catch(() => null);
+    if (response?.status === 400) {
+      const result = await response.json().catch(() => null);
+      if (result?.success === false && result.reason === "request_rejected" &&
+          Object.keys(result).length === 2) return;
+    }
+    if (attempt < 5) await sleep(5_000);
+  }
+  throw Error("oauth_probe_route_readiness_unverified");
+}
+
 export function createProtectedOAuthProbeAdapters({
   account, candidate, start, cutoff, plan, approval, dispatchHead, githubToken, cloudflareToken, ingressToken,
   transport, clock = Date.now
@@ -203,6 +221,9 @@ export function createProtectedOAuthProbeAdapters({
     async invokeOnce() {
       if (!activated || invoked) throw Error("oauth_probe_invocation_denied");
       invoked = true;
+      await waitForOAuthProbeRoute({
+        transport, requireWindow, sleep: ms => new Promise(resolve => setTimeout(resolve, ms))
+      });
       if (await traffic() !== candidate) throw Error("oauth_probe_candidate_inactive");
       requireWindow();
       let response;

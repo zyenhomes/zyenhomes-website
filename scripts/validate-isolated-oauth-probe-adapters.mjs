@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createProtectedOAuthProbeAdapters, verifyOAuthProbeResponse } from "./isolated-oauth-probe-adapters.mjs";
+import { createProtectedOAuthProbeAdapters, verifyOAuthProbeResponse, waitForOAuthProbeRoute } from "./isolated-oauth-probe-adapters.mjs";
 import { planIsolatedOAuthProbe } from "./rehearse-isolated-oauth-probe.mjs";
 
 const source = "1".repeat(40);
@@ -134,3 +134,31 @@ await assert.rejects(verifyOAuthProbeResponse(Response.json({
 }, { status: 403 })), {
   message: "oauth_probe_response_unrecognized status=403 type=json"
 });
+
+const edgeRequests = [];
+let delays = 0;
+const route = async (url, init) => {
+  assert.match(url, /\/internal\/oauth-connectivity$/);
+  assert.equal(init.method, "GET");
+  assert.deepEqual(init.headers, { Accept: "application/json" });
+  assert.equal(init.cache, "no-store");
+  assert.equal(init.redirect, "error");
+  edgeRequests.push(url);
+  return edgeRequests.length === 1
+    ? disabledWorkerReply()
+    : Response.json({ success: false, reason: "request_rejected" }, { status: 400 });
+};
+await waitForOAuthProbeRoute({
+  transport: route, requireWindow() {}, sleep: async ms => { assert.equal(ms, 5000); delays++; }
+});
+assert.equal(edgeRequests.length, 2);
+assert.equal(delays, 1);
+let rejectedReads = 0;
+await assert.rejects(waitForOAuthProbeRoute({
+  transport: async () => { rejectedReads++; return disabledWorkerReply(); },
+  requireWindow() {}, sleep: async () => {}
+}), /route_readiness_unverified/);
+assert.equal(rejectedReads, 6);
+await assert.rejects(waitForOAuthProbeRoute({
+  transport: blocked, requireWindow() { throw Error("window_closed"); }, sleep: blocked
+}), /window_closed/);
