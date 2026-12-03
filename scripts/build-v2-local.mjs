@@ -4,6 +4,7 @@ import {readFileSync,writeFileSync,mkdirSync,readdirSync,copyFileSync} from "nod
 import {join,resolve} from "node:path";
 import {createHash} from "node:crypto";
 import {stageV2} from "./stage-v2-artifact.mjs";
+import {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {RATE_PLAN_EVIDENCE as e} from "./v2-rate-plan-evidence.mjs";
 const sha=b=>createHash("sha256").update(b).digest("hex");
 export function verifyLocalBundle({dir,manifest}){
@@ -21,7 +22,10 @@ export function archiveWorkerSources({source,head,stage,archive}){
 export function buildV2Local({source,work,head,wrangler,mode}){
  // Fixed historical fixture window verifies reproducible code even after quote expiry.
  // It is deliberately not usable for live deployment after that window.
- const now=Date.parse(e.verifiedAt)+1000,start=new Date(now+60000).toISOString(),cutoff=new Date(now+960000).toISOString();
+ const now=mode==="fresh-inquiry-worker-oauth"
+  ?Date.parse(VERIFIED_FRESH_QUOTE.expiresAt)-3600000
+  :Date.parse(e.verifiedAt)+1000;
+ const start=new Date(now+60000).toISOString(),cutoff=new Date(now+960000).toISOString();
  if(["CLOUDFLARE_API_TOKEN","CLOUDFLARE_API_KEY","CLOUDFLARE_ACCOUNT_ID","GUESTY_OPEN_API_CLIENT_SECRET"].some(k=>process.env[k]))throw Error("v2_build_credentials_present");
  const overlay=join(work,"overlay"),stage=join(work,"source"),bundle=join(work,"bundle");
  mkdirSync(work);mkdirSync(stage);
