@@ -119,7 +119,7 @@ for(const scenario of ["expired","wrong run","prior inquiry","different contact"
     expected.quoteId,expected.expiresAt,expected.ratePlanId,expected.currency,expected.totalCents);
   if(scenario==="prior inquiry")f.db.exec("UPDATE booking_requests SET guesty_sync_attempt_count=1");
   const options={expected,guest:scenario==="different contact"?{...input.guest,email:"other@example.invalid"}:input.guest};
-  const readBooking=()=>f.db.prepare("SELECT * FROM booking_requests").get();
+  const readBooking=()=>({...f.db.prepare("SELECT * FROM booking_requests").get()});
   const before=readBooking();
   const audits=f.db.prepare("SELECT * FROM controlled_quote_attempts ORDER BY test_key").all();
   if(scenario==="valid"){
