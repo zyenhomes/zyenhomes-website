@@ -245,7 +245,7 @@ console.log("PASS: one replacement quote claim, guarded by the expired quote and
   const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
   const job=workflow.split("  create_replacement_controlled_quote:\n")[1]?.split(/\n  \w+:\n/)[0];
   const gate=job.split("\n").find(line=>line.trimStart().startsWith("if:"));
-  const requiredGate="    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'CREATE_ONE_REPLACEMENT_CONTROLLED_GUESTY_QUOTE ') }}";
+  const requiredGate="    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_REPLACEMENT_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}";
   assert.ok([requiredGate,requiredGate.replace("github.event_name","false && github.event_name")].includes(gate));
   assert.match(job,/authorize-controlled-quote\.mjs --replacement/);
   assert.match(job,/createIsolatedFollowupQuoteStore/);
