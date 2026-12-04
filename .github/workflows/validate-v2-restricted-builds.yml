@@ -86,7 +86,7 @@ jobs:
           import { join } from "node:path";
           import {VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-identity.mjs";
           import {CONTROLLED_REQUEST_ID} from "./scripts/controlled-booking-record.mjs";
-          import {POST_RUN_114_QUOTE_TEST_KEY} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {POST_RUN_120_QUOTE_TEST_KEY} from "./scripts/controlled-guesty-quote-claim.mjs";
           const [, , directory, head] = process.argv;
           const receipt = path => JSON.parse(readFileSync(join(directory, path, "build-receipt.json")));
           const first = receipt("fresh-worker-oauth-first");
@@ -98,7 +98,7 @@ jobs:
           assert.equal(first.hashes["cloudflare/guesty-v2-ephemeral-auth.js"], undefined);
           const overlay = await import("data:text/javascript;base64," + readFileSync(join(directory,
             "fresh-worker-oauth-first", "overlay", "scripts__v2-inquiry-identity.mjs")).toString("base64"));
-          assert.deepEqual(overlay.V2_ID, {...VERIFIED_FRESH_QUOTE,requestId:CONTROLLED_REQUEST_ID,testKey:POST_RUN_114_QUOTE_TEST_KEY});
+          assert.deepEqual(overlay.V2_ID, {...VERIFIED_FRESH_QUOTE,requestId:CONTROLLED_REQUEST_ID,testKey:POST_RUN_120_QUOTE_TEST_KEY});
           assert.equal(first.flags.GUESTY_CONTROLLED_V2_QUOTE_ID, VERIFIED_FRESH_QUOTE.quoteId);
           assert.ok(Date.parse(first.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE) <= Date.parse(VERIFIED_FRESH_QUOTE.expiresAt));
           assert.equal(first.uploadAuthorized, false);
