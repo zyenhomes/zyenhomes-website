@@ -1,8 +1,8 @@
 // Isolated-only booking record preparation. No implicit network or CLI.
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {POST_RUN_120_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {RUN_120_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
+import {POST_RUN_125_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {RUN_125_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
 export {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
@@ -145,7 +145,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
     preflight,
     readPreparedRecord,
     readFreshPreparedRecord({guest,expected=VERIFIED_FRESH_QUOTE,now=Date.now()}={}){
-      return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},POST_RUN_120_QUOTE_TEST_KEY);
+      return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},POST_RUN_125_QUOTE_TEST_KEY);
     },
     async linkFreshQuote({guest,expected=VERIFIED_FRESH_QUOTE}={}){
       const contactInfo=contact(guest,expected.quoteId);
@@ -155,8 +155,8 @@ export async function openControlledBookingStore({account,token,transport}={}){
         expected.quoteId,String(expected.totalCents),CONTROLLED_REQUEST_ID,PROPERTY_ID,
         TEST_BOOKING.checkIn,TEST_BOOKING.checkOut,String(TEST_BOOKING.guests),
         contactInfo.name,contactInfo.email,contactInfo.phone,
-        RUN_120_CONSUMED_QUOTE.quoteId,String(RUN_120_CONSUMED_QUOTE.totalCents),CONTROLLED_REQUEST_ID,expected.quoteId,
-        POST_RUN_120_QUOTE_TEST_KEY,expected.quoteId,expected.expiresAt,expected.ratePlanId,
+        RUN_125_CONSUMED_QUOTE.quoteId,String(RUN_125_CONSUMED_QUOTE.totalCents),CONTROLLED_REQUEST_ID,expected.quoteId,
+        POST_RUN_125_QUOTE_TEST_KEY,expected.quoteId,expected.expiresAt,expected.ratePlanId,
         String(expected.totalCents),expected.sourceRun,expected.sourceCommit
       ]);
       const row=r.results[0];

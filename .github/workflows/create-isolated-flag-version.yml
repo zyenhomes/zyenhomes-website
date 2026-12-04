@@ -1000,7 +1000,7 @@ jobs:
           console.log(JSON.stringify(record));
           JS
   inspect_fresh_prepared_inquiry:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (startsWith(inputs.confirmation, 'VERIFY_FRESH_PREPARED_INQUIRY ') || inputs.confirmation == format('RECONCILE_FRESH_INQUIRY {0} 6b1304bb43a3c26e90e15279', github.sha)) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (startsWith(inputs.confirmation, 'VERIFY_FRESH_PREPARED_INQUIRY ') || inputs.confirmation == format('RECONCILE_FRESH_INQUIRY {0} 6b133464245eb97a7267299b', github.sha)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
