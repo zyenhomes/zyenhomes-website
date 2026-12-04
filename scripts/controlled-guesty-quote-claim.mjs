@@ -1,5 +1,5 @@
 // Isolated test quote authorization. No default network transport or CLI.
-import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
 
@@ -171,9 +171,9 @@ export async function createIsolatedNextQuoteStore(options,github){
 }
 
 export async function createIsolatedFollowupQuoteStore(options,github){
-  await verifyConsumedInquiry(VERIFIED_FRESH_QUOTE,LATEST_CONSUMED_INQUIRY_CLOSURE,github);
+  await verifyConsumedInquiry(PREVIOUS_CONSUMED_QUOTE,LATEST_CONSUMED_INQUIRY_CLOSURE,github);
   return openQuoteStore(options,FOLLOWUP_QUOTE_TEST_KEY,CLAIM_FOLLOWUP_QUOTE_SQL,[
-    ...auditIdentity(NEXT_QUOTE_TEST_KEY,VERIFIED_FRESH_QUOTE),PENDING_BOOKING_GUARDS.at(-1),
+    ...auditIdentity(NEXT_QUOTE_TEST_KEY,PREVIOUS_CONSUMED_QUOTE),PENDING_BOOKING_GUARDS.at(-1),
     ...auditIdentity(FRESH_QUOTE_TEST_KEY,CONSUMED_FRESH_QUOTE),
     ...auditIdentity(QUOTE_TEST_KEY,APPROVED_QUOTE),
     ...auditIdentity(REPLACEMENT_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE)

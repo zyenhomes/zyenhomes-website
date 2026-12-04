@@ -8,9 +8,14 @@ export const CONSUMED_FRESH_QUOTE=Object.freeze({
   sourceRun:"47183562780",sourceCommit:"cd4635ce24a214ec62a2eadb0082a2b2a806184f",
   ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
 });
-export const VERIFIED_FRESH_QUOTE=Object.freeze({
+export const PREVIOUS_CONSUMED_QUOTE=Object.freeze({
   quoteId:"6b11fab37203e3b1d720e302",expiresAt:"2026-12-04T23:26:44.113Z",
   sourceRun:"47226487104",sourceCommit:"4bb0603210adfb39624bd881d7138da8b935037d",
+  ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
+});
+export const VERIFIED_FRESH_QUOTE=Object.freeze({
+  quoteId:"6b1225ea822a1811642448f8",expiresAt:"2026-12-05T02:31:07.140Z",
+  sourceRun:"47251423449",sourceCommit:"bb599ecfd3deb3ddd1984d7eed07372edc7a2327",
   ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
 });
 export function assertApprovedAudit(a,expected,now=Date.now()){
