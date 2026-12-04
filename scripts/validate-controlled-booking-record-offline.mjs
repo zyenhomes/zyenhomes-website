@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
-import {PREVIOUS_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
+import {RUN_114_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {FOLLOWUP_QUOTE_TEST_KEY,NEXT_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {POST_RUN_114_QUOTE_TEST_KEY,FOLLOWUP_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 import {CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,LINK_FRESH_QUOTE_SQL,VERIFIED_FRESH_QUOTE,openControlledBookingStore} from "./controlled-booking-record.mjs";
 const account="a".repeat(32),root="https://api.cloudflare.com/client/v4/accounts/"+account+"/d1/database/"+DB;
 const quoteId="1234567890abcdef12345678";
@@ -111,11 +111,11 @@ for(const scenario of ["expired","wrong run","wrong claim key","prior inquiry","
   const store=await openControlledBookingStore(f.options);
   await store.prepareRecord(input);
   f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?,quote_total_cents=?")
-    .run(PREVIOUS_CONSUMED_QUOTE.quoteId,PREVIOUS_CONSUMED_QUOTE.totalCents);
+    .run(RUN_114_CONSUMED_QUOTE.quoteId,RUN_114_CONSUMED_QUOTE.totalCents);
   const expected={...VERIFIED_FRESH_QUOTE,expiresAt:new Date(Date.now()+(scenario==="expired"?-1000:600000)).toISOString()};
   f.db.prepare(`INSERT INTO controlled_quote_attempts
     (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
-    VALUES (?,?,?,'verified',?,?,?,?,?)`).run(scenario==="wrong claim key"?NEXT_QUOTE_TEST_KEY:FOLLOWUP_QUOTE_TEST_KEY,
+    VALUES (?,?,?,'verified',?,?,?,?,?)`).run(scenario==="wrong claim key"?FOLLOWUP_QUOTE_TEST_KEY:POST_RUN_114_QUOTE_TEST_KEY,
     scenario==="wrong run"?"42":expected.sourceRun,expected.sourceCommit,
     expected.quoteId,expected.expiresAt,expected.ratePlanId,expected.currency,expected.totalCents);
   if(scenario==="wrong linked quote")
@@ -129,7 +129,7 @@ for(const scenario of ["expired","wrong run","wrong claim key","prior inquiry","
     const results=await Promise.allSettled([store.linkFreshQuote(options),store.linkFreshQuote(options)]);
     assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
     assert.deepEqual(readBooking(),{...before,guesty_quote_id:expected.quoteId,quote_total_cents:expected.totalCents});
-    await assert.rejects(()=>store.inspectInquiryAudit({expectedQuoteId:PREVIOUS_CONSUMED_QUOTE.quoteId}),
+    await assert.rejects(()=>store.inspectInquiryAudit({expectedQuoteId:RUN_114_CONSUMED_QUOTE.quoteId}),
       /inquiry_audit_quote_mismatch/);
     assert.equal((await store.inspectInquiryAudit({expectedQuoteId:expected.quoteId})).attemptCount,0);
     const record=await store.readFreshPreparedRecord(options);
