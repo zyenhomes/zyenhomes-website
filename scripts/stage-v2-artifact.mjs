@@ -6,7 +6,7 @@ import {createHash} from "node:crypto";
 import {RATE_PLAN_EVIDENCE as e,assertRatePlanEvidence} from "./v2-rate-plan-evidence.mjs";
 import {DB,TARGET,FLAGS,ACCOUNT_ID} from "./nonblocking-upload-preflight.mjs";
 import {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
-import {NEXT_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {FOLLOWUP_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {GATE_CHANGES} from "./controlled-activation-release-plan.mjs";
 export function stageV2({source,out,head,start,cutoff,mode,now=Date.now()}){
@@ -28,7 +28,7 @@ export function stageV2({source,out,head,start,cutoff,mode,now=Date.now()}){
   const original=sourceIdentity.match(/^export const V2_ID=Object\.freeze\(\{[^\n]+\}\);$/m)?.[0];
   if(!original||!original.includes(e.quoteId)||sourceIdentity.split(original).length!==2)
    throw Error("fresh_inquiry_identity_overlay_mismatch");
-  const identity={...quote,requestId:CONTROLLED_REQUEST_ID,testKey:NEXT_QUOTE_TEST_KEY};
+  const identity={...quote,requestId:CONTROLLED_REQUEST_ID,testKey:FOLLOWUP_QUOTE_TEST_KEY};
   const overlay=sourceIdentity.replace(original,"export const V2_ID=Object.freeze("+JSON.stringify(identity)+");")
    .replace('import {RATE_PLAN_EVIDENCE} from "./v2-rate-plan-evidence.mjs";\n',"");
   writeFileSync(join(out,path.replaceAll("/","__")),overlay,{flag:"wx"});
