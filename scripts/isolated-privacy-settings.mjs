@@ -8,9 +8,13 @@ function requireEmptyTail(settings) {
   }
 }
 
-export function verifyPairedInquiryPrivacy(script,version) {
+export function verifyPairedInquiryPrivacy(script,version,transition) {
   requireEmptyTail(version);
   if(script?.tail_consumers!==null)requireEmptyTail(script);
+  // Omission is corroboration of the acknowledged, checkpointed PATCH only.
+  // An initial read or a mixed/contradictory pair cannot establish it.
+  if(transition==="omitted_after_acknowledged_patch"&&hasPairedAbsentObservability(script,version))
+    return true;
   verifyHandoffPrivacy({...script,tail_consumers:[]});
   return verifyHandoffPrivacy(version);
 }

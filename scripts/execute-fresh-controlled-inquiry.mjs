@@ -125,18 +125,18 @@ export async function executeFreshControlledInquiry({
   version:await cloudflare(base+"/workers/"+TARGET+"/versions/"+candidate+"?include=modules"),
   plan:versionPlan,candidate}));
  if(JSON.stringify(await cf.traffic())!==JSON.stringify(active))throw Error("fresh_inquiry_active_version_changed");
- const ops=cf.operations({candidate,checksum,flags,guest,ratePlanId:quote.ratePlanId,
-  inquiryToken,runtimeTransport:transport,mode:"inquiry"});
  const result=await phase("execute_with_recovery_checkpoint",()=>recovery.execute({runId,candidate:{candidate,checksum,flags,restoreVersion:DISABLED_ACTIVE},
   operation:mode=>{
    report({phase:"privacy_settings_applied",status:"passed",mode:mode==="explicit_disabled_flags"
     ?"explicit_disabled_flags":"omitted_after_acknowledged_patch"});
+   const ops=cf.operations({candidate,checksum,flags,guest,ratePlanId:quote.ratePlanId,
+    inquiryToken,runtimeTransport:transport,privacyTransition:mode,mode:"inquiry"});
    return staged.runFreshInquirySequence({
    head,receipt,bundle,checksum,start,cutoff,guest,runId,token:inquiryToken,transport,clock,
    async preflight(){
     const current=await cf.traffic();
     await phase("verify_rollback_baseline",()=>cf.verifyRestore());
-    await phase("verify_paired_worker_privacy",()=>cf.verifyPrivacy());
+    await phase("verify_paired_worker_privacy",()=>cf.verifyPrivacy(mode));
     const record=await phase("recheck_booking_and_audit",()=>cf.readback({ratePlanId:quote.ratePlanId,guest}));
     return {activeVersion:current.version,recoveryVersion:BASELINE_VERSION,attemptCount:0,record};
    },

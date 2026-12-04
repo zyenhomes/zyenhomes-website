@@ -21,14 +21,14 @@ console.log("PASS: sanitized HTTP error operation and numeric codes only");
  const seen=[];
  const settings={observability:{enabled:false,logs:{enabled:false,invocation_logs:false},
   traces:{enabled:false}},logpush:false,tail_consumers:[]};
- let versionSettings=settings;
+ let versionSettings=settings,scriptSettings={...settings,tail_consumers:null};
  const cf=makeCloudflareFreshInquiry({account:"a".repeat(32),token:"mock",clock:()=>now,
   transport:async(url,options)=>{
    const path=new URL(url).pathname;
    seen.push([path,options.method]);
    assert.equal(options.method,"GET");
    let result;
-   if(path.endsWith("/script-settings"))result={...settings,tail_consumers:null};
+   if(path.endsWith("/script-settings"))result=scriptSettings;
    else if(path.endsWith("/settings"))result=versionSettings;
    else if(path.endsWith("/deployments"))result={deployments:[{
     id:"deployment",versions:[{version_id:"unrelated",percentage:100}]
@@ -42,6 +42,14 @@ console.log("PASS: sanitized HTTP error operation and numeric codes only");
  await assert.rejects(()=>cf.verifyPrivacy(),/isolated_privacy_tail_unverified/);
  versionSettings={...settings,observability:{...settings.observability,enabled:true}};
  await assert.rejects(()=>cf.verifyPrivacy(),/v2_handoff_privacy_unverified:observability/);
+ scriptSettings={logpush:false,tail_consumers:null};
+ versionSettings={logpush:false,tail_consumers:[]};
+ await assert.rejects(()=>cf.verifyPrivacy(),/v2_handoff_privacy_unverified/);
+ assert.equal(await cf.verifyPrivacy("omitted_after_acknowledged_patch"),true);
+ versionSettings={...versionSettings,logpush:true};
+ await assert.rejects(()=>cf.verifyPrivacy("omitted_after_acknowledged_patch"),/v2_handoff_privacy_unverified/);
+ versionSettings={...settings,observability:{...settings.observability,enabled:true}};
+ await assert.rejects(()=>cf.verifyPrivacy("omitted_after_acknowledged_patch"),/v2_handoff_privacy_unverified/);
  await assert.rejects(()=>cf.recover({candidate:"expected"}),/fresh_inquiry_recovery_traffic_conflict/);
  assert.ok(seen.every(([,method])=>method==="GET"));
 }
