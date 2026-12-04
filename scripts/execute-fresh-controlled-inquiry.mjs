@@ -14,6 +14,7 @@ import {createGithubPrivacyStore} from "./isolated-privacy-github-store.mjs";
 import {createIsolatedPrivacySettings} from "./isolated-privacy-settings.mjs";
 import {createFreshInquiryRecovery} from "./fresh-inquiry-recovery.mjs";
 import {claimFreshInquiry} from "./claim-fresh-controlled-inquiry.mjs";
+import {safeControlledInvocationFailure} from "./controlled-inquiry-invocation.mjs";
 import {verifyRunnerPrivacy} from "./v2-handoff-privacy.mjs";
 
 const repository="zyenhomes/zyenhomes-website";
@@ -42,6 +43,8 @@ export function freshInquiryFailureCode(error){
  const message=error?.message;
  if(typeof message!=="string"||message.length>250)return "fresh_inquiry_workflow_failed";
  if(publicError.test(message))return message;
+ const invocation=safeControlledInvocationFailure(message);
+ if(invocation)return invocation;
  const prefix="v2_handoff_privacy_unverified:";
  if(message.startsWith(prefix)){
   const fields=message.slice(prefix.length).split(",");
@@ -132,7 +135,7 @@ export async function executeFreshControlledInquiry({
    const ops=cf.operations({candidate,checksum,flags,guest,ratePlanId:quote.ratePlanId,
     inquiryToken,runtimeTransport:transport,privacyTransition:mode,mode:"inquiry"});
    return staged.runFreshInquirySequence({
-   head,receipt,bundle,checksum,start,cutoff,guest,runId,token:inquiryToken,transport,clock,
+   head,receipt,bundle,checksum,start,cutoff,guest,runId,token:inquiryToken,transport,clock,phase,
    async preflight(){
     const current=await cf.traffic();
     await phase("verify_rollback_baseline",()=>cf.verifyRestore());

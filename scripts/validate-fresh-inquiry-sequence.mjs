@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {freshInquiryFailureCode} from "./execute-fresh-controlled-inquiry.mjs";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -13,14 +14,17 @@ const bundle=readFileSync(join(dir,"bundle",receipt.entry));
 const {runFreshInquirySequence}=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
 const start=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START);
 const cutoff=receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE;
-for(const scenario of ["success","window already open","window too late","network","deploy","unstable","audit","restore","wrong booking","bad bundle"]){
+for(const scenario of ["success","window already open","window too late","network","rejected","redacted","deploy","unstable","audit","restore","wrong booking","bad bundle"]){
  let time=scenario==="window already open"?start+19149:scenario==="window too late"?Date.parse(cutoff)-360000:start-1000,approval;
- const calls=[];
+ const calls=[],failures=[];
  const args={
   head:receipt.head,receipt,bundle:scenario==="bad bundle"?Buffer.from("wrong"):bundle,
   checksum:receipt.checksum,start:new Date(start).toISOString(),cutoff,
   guest:{email:"test@example.invalid",phone:"+14165550100"},runId:"123",token:"a".repeat(48),
   clock:()=>time,
+  phase:async(name,action)=>{
+   try{return await action();}catch(error){failures.push([name,freshInquiryFailureCode(error)]);throw error;}
+  },
   preflight:async()=>{calls.push("read");return {activeVersion:DISABLED_ACTIVE,recoveryVersion:BASELINE_VERSION,
    attemptCount:scenario==="wrong booking"?1:0,record:quote};},
   waitForStart:async()=>{time=Math.max(time,start);},
@@ -35,6 +39,7 @@ for(const scenario of ["success","window already open","window too late","networ
    assert.equal(approval.quoteId,quote.quoteId);
    assert.equal(approval.quoteExpiresAt,quote.expiresAt);
    if(scenario==="network")throw Error("network");
+   if(scenario==="rejected"||scenario==="redacted")return {status:403,json:async()=>({code:scenario==="rejected"?"NOT_AUTHORIZED":"test@example.invalid"})};
    return {status:202,json:async()=>({state:"manual_review",auditRecorded:true,reconciled:true,retryAutomatically:false})};
   },
   verifyAudit:async a=>{calls.push("audit");assert.deepEqual(a,approval);return scenario!=="audit";},
@@ -46,10 +51,17 @@ for(const scenario of ["success","window already open","window too late","networ
   message:({"bad bundle":"fresh_inquiry_build_mismatch","wrong booking":"activation_release_plan_invalid","window too late":"activation_release_plan_invalid",
    restore:"V2_RESTORE_NOT_VERIFIED_EMERGENCY_REQUIRED"})[scenario]??"v2_execution_failed_do_not_retry"
  });
+ assert.deepEqual(failures,({
+  network:[["invoke_one_controlled_inquiry","controlled_invocation_uncertain_do_not_retry"]],
+  rejected:[["invoke_one_controlled_inquiry","controlled_invocation_not_reconciled_do_not_retry:403:NOT_AUTHORIZED"]],
+  redacted:[["invoke_one_controlled_inquiry","controlled_invocation_not_reconciled_do_not_retry:403:unclassified"]],
+  audit:[["verify_inquiry_audit","fresh_inquiry_audit_unverified"]]
+ })[scenario]??[]);
  const normal=["read","deploy","stable","invoke","audit","restore","verify"];
  assert.deepEqual(calls,({
   "bad bundle":[],"wrong booking":["read"],"window too late":["read"],deploy:["read","deploy","restore","verify"],
-  unstable:["read","deploy","stable","restore","verify"],network:["read","deploy","stable","invoke","restore","verify"]
+  unstable:["read","deploy","stable","restore","verify"],network:["read","deploy","stable","invoke","restore","verify"],
+  rejected:["read","deploy","stable","invoke","restore","verify"],redacted:["read","deploy","stable","invoke","restore","verify"]
  })[scenario]??normal);
 }
 console.log("PASS: rebuilt quote artifact, one invocation, audit, rollback and fail-closed cases");

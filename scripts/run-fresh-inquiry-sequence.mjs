@@ -28,7 +28,8 @@ export function verifyFreshInquiryBuild({head,receipt,bundle,checksum}={}){
 
 export async function runFreshInquirySequence({
  head,receipt,bundle,checksum,start,cutoff,guest,runId,token,transport,clock=Date.now,
- preflight,waitForStart,deploy,verifyBeforeInvocation,verifyAudit,restore,verifyDisabled
+ preflight,waitForStart,deploy,verifyBeforeInvocation,verifyAudit,restore,verifyDisabled,
+ phase=(_name,action)=>action()
 }={}){
  verifyFreshInquiryBuild({head,receipt,bundle,checksum});
  if([clock,preflight,waitForStart,deploy,verifyBeforeInvocation,verifyAudit,restore,verifyDisabled,transport]
@@ -50,11 +51,13 @@ export async function runFreshInquirySequence({
   deploy:()=>deploy(plan),
   invoke:async()=>{
    if(await verifyBeforeInvocation(plan)!==true)throw Error("fresh_inquiry_runtime_unverified");
-   const approval=buildControlledApproval({record,expectedQuoteId:quote.quoteId,
+   const approval=await phase("build_inquiry_approval",()=>buildControlledApproval({record,expectedQuoteId:quote.quoteId,
     expectedRatePlanId:quote.ratePlanId,expectedTotalCents:quote.totalCents,requestId:CONTROLLED_REQUEST_ID,
-    guest,runId,deadline:cutoff,now:clock()});
-   const result=await invokeControlledInquiry({approval,token,transport,deadline:cutoff,now:clock});
-   if(await verifyAudit(approval)!==true)throw Error("fresh_inquiry_audit_unverified");
+    guest,runId,deadline:cutoff,now:clock()}));
+   const result=await phase("invoke_one_controlled_inquiry",()=>invokeControlledInquiry({approval,token,transport,deadline:cutoff,now:clock}));
+   await phase("verify_inquiry_audit",async()=>{
+    if(await verifyAudit(approval)!==true)throw Error("fresh_inquiry_audit_unverified");
+   });
    return result;
   },
   restore:()=>restore(DISABLED_ACTIVE),

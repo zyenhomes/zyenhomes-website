@@ -74,6 +74,19 @@ export function buildControlledApproval({record,expectedQuoteId,expectedRatePlan
  assertControlledCutoff({GUESTY_CONTROLLED_EXECUTION_DEADLINE:deadline,...(a?.requestId===V2_ID.requestId?{GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId}:{})},a,now);
  return Object.freeze(a);
 }
+const invocationFailureReasons=new Set([...QUOTE_FAILURES,"LIVE_TEST_DISABLED","NOT_AUTHORIZED","LIVE_EXECUTION_DISABLED","CONTROLLED_APPROVAL_REJECTED","ISOLATED_RUNTIME_DISABLED","preflight_failed","preflight_environment","preflight_record_read","preflight_provenance","preflight_quote_read","preflight_quote_validation","preflight_payload","preflight_auth","record_mismatch","approved_booking_mismatch","listing_mismatch","approval_expired","transport_unavailable"]);
+const invocationFailurePrefix="controlled_invocation_not_reconciled_do_not_retry:";
+
+export function safeControlledInvocationFailure(message){
+ if(message==="controlled_invocation_uncertain_do_not_retry"||
+    message==="controlled_approval_identity_mismatch"||message==="controlled_approval_window_too_short")
+  return message;
+ if(typeof message!=="string"||!message.startsWith(invocationFailurePrefix))return;
+ const [status,reason,...extra]=message.slice(invocationFailurePrefix.length).split(":");
+ if(!extra.length&&/^[1-5][0-9]{2}$/.test(status??"")&&
+    (reason==="unclassified"||invocationFailureReasons.has(reason)))return message;
+}
+
 export async function invokeControlledInquiry({approval,token,transport,deadline,now=Date.now}={}){
  if(typeof token!=="string"||!/^[A-Za-z0-9_-]{48,256}$/.test(token)||typeof transport!=="function"||typeof now!=="function")
    throw Error("controlled_invocation_dependencies_missing");
@@ -88,6 +101,11 @@ export async function invokeControlledInquiry({approval,token,transport,deadline
  }catch{throw Error("controlled_invocation_uncertain_do_not_retry");}
  if(response.status!==202||data?.state!=="manual_review"||data.auditRecorded!==true||
     data.reconciled!==true||data.retryAutomatically!==false)
-   {const allowed=new Set([...QUOTE_FAILURES,"LIVE_TEST_DISABLED","NOT_AUTHORIZED","LIVE_EXECUTION_DISABLED","CONTROLLED_APPROVAL_REJECTED","ISOLATED_RUNTIME_DISABLED","preflight_failed","preflight_environment","preflight_record_read","preflight_provenance","preflight_quote_read","preflight_quote_validation","preflight_payload","preflight_auth","record_mismatch","approved_booking_mismatch","listing_mismatch","approval_expired","transport_unavailable"]);const code=allowed.has(data?.code)?data.code:allowed.has(data?.reason)?data.reason:"unclassified";throw Error("controlled_invocation_not_reconciled_do_not_retry:"+response.status+":"+code);}
+   {
+    const reason=invocationFailureReasons.has(data?.code)?data.code:
+      invocationFailureReasons.has(data?.reason)?data.reason:"unclassified";
+    const status=/^[1-5][0-9]{2}$/.test(String(response.status))?response.status:500;
+    throw Error(invocationFailurePrefix+status+":"+reason);
+   }
  return Object.freeze({state:data.state,auditRecorded:true,reconciled:true,retryAutomatically:false});
 }
