@@ -15,7 +15,7 @@ const approval=buildControlledApproval({record:{...V2_ID},expectedQuoteId:V2_ID.
 let calls=0;
 const wrap=(transport,clock=()=>time)=>restrictControlledTransport({env,approval,transport,clock});
 const response=()=>({ok:true,status:200,json:async()=>({access_token:"fixture-token",expires_in:3600})});
-const request=wrap(async(url,o)=>{calls++;assert.equal(url,OPEN_API_TOKEN_ENDPOINT);assert.equal(o.method,"POST");assert.equal(o.redirect,"error");assert.equal(new URLSearchParams(o.body).get("client_secret"),env.GUESTY_OPEN_API_CLIENT_SECRET);assert.ok(o.signal);return response();});
+const request=wrap(async(url,o)=>{calls++;assert.equal(url,OPEN_API_TOKEN_ENDPOINT);assert.equal(o.method,"POST");assert.equal(o.redirect,"manual");assert.equal(new URLSearchParams(o.body).get("client_secret"),env.GUESTY_OPEN_API_CLIENT_SECRET);assert.ok(o.signal);return response();});
 const auth=await requestGuestyOpenApiToken({env,now:time,transport:(url,o)=>request(url,{...o,redirect:"error"})});
 assert.equal(auth.ok,true);assert.equal(calls,1);
 const duplicate=await requestGuestyOpenApiToken({env,now:time,transport:(url,o)=>request(url,{...o,redirect:"error"})});assert.equal(authFailure(duplicate),"quote_auth_transport_sequence");assert.equal(calls,1);
@@ -36,6 +36,19 @@ for(const [field,mutate] of [
 for(const [name,expected] of [["Error","network_failure"],["TimeoutError","network_timeout"],["AbortError","network_timeout"]]){
  let n=0;const guard=wrap(async()=>{n++;const e=Error("sensitive fixture");e.name=name;throw e;});const result=await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})});assert.equal(authFailure(result),"quote_auth_transport_"+expected);assert.equal(n,1);assert.ok(!JSON.stringify(result).includes("sensitive fixture"));
  await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})});assert.equal(n,1);
+}
+for(const status of [301,302,307,308]){
+ let requests=0;
+ const guard=wrap(async(url,options)=>{
+  requests++;
+  assert.equal(url,OPEN_API_TOKEN_ENDPOINT);
+  assert.equal(options.redirect,"manual");
+  return {ok:false,status,json:async()=>assert.fail("redirect body must remain unread")};
+ });
+ const authenticate=()=>requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})});
+ assert.equal(authFailure(await authenticate()),"quote_auth_transport_redirect");
+ assert.equal(authFailure(await authenticate()),"quote_auth_transport_sequence");
+ assert.equal(requests,1);
 }
 for(const status of [401,403,429,503]){const guard=wrap(async()=>({ok:false,status,json:async()=>({error:"private"})}));const result=await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})});assert.equal(authFailure(result),status===503?"quote_auth_5xx":"quote_auth_"+status);}
 const original=AbortSignal.timeout;try{AbortSignal.timeout=undefined;const timer=boundedSignal(1000);assert.ok(timer.signal instanceof AbortSignal);timer.dispose();const guard=wrap(async()=>response());assert.equal((await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})})).ok,true);}finally{AbortSignal.timeout=original;}

@@ -85,7 +85,9 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
    let deadline;
    try{deadline=boundedSignal(Math.min(15000,remaining));}catch{if(oauth)denyOAuth("timeout_setup");throw Error("controlled_transport_denied");}
    try{
-     const response=await transport(url,{...options,redirect:"error",signal:deadline.signal});
+     // Match the standalone OAuth probe. Never follow or expose a redirect.
+     const response=await transport(url,{...options,redirect:oauth?"manual":"error",signal:deadline.signal});
+     if(oauth&&response?.status>=300&&response.status<400)return {ok:false,status:response.status};
      // Consume the bounded response before disposing the timer; preserve status and JSON interface.
      if(response&&typeof response.json==="function"){
        let data,invalid=false;

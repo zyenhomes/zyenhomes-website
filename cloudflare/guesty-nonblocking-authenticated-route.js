@@ -26,7 +26,7 @@ export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=f
  try{assertControlledEnvironment(env);approval=await parseControlledApprovalRequest(request,env);assertActivationWindow(env,approval);handoff=parseHandoff({request,env,approval});}
  catch{return reply("CONTROLLED_APPROVAL_REJECTED",403);}
  const invocationEnv={...env,GUESTY_OPEN_API_CLIENT_ID:env.GUESTY_OPEN_API_CLIENT_ID,GUESTY_OPEN_API_CLIENT_SECRET:env.GUESTY_OPEN_API_CLIENT_SECRET,ISOLATED_BOOKING_DB:env.ISOLATED_BOOKING_DB,GUESTY_ISOLATED_APPROVAL_JSON:JSON.stringify(approval)};
- const runtime=createIsolatedRuntime(invocationEnv,restrictControlledTransport({env:invocationEnv,approval,transport:globalThis.fetch.bind(globalThis),handoff}),{handoff});
+ const runtime=createIsolatedRuntime(invocationEnv,restrictControlledTransport({env:invocationEnv,approval,transport:(url,options)=>fetch(url,options),handoff}),{handoff});
  if(!runtime)return reply("ISOLATED_RUNTIME_DISABLED",403);
  const result=await runIsolatedLiveCandidate({env:invocationEnv,...runtime});
  return Response.json({success:false,state:result.state,auditRecorded:result.auditRecorded===true,reconciled:result.reconciled===true,reason:result.reason??null,retryAutomatically:false},{status:result.state==="blocked"?403:202,headers:{"Cache-Control":"no-store"}});
