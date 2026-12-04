@@ -1,6 +1,6 @@
 import {validateHandoff,HANDOFF_MODE,resolveV2AuthMode} from "./guesty-v2-ephemeral-auth.js";
 import {requestGuestyOpenApiToken} from "./guesty-open-api-auth.js";
-import {authFailure,retrieveControlledQuote} from "./guesty-controlled-quote-read.js";
+import {authFailure,boundedSignal,retrieveControlledQuote} from "./guesty-controlled-quote-read.js";
 import {LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
 import {EXECUTION_ENABLED} from "./guesty-nonblocking-execution-candidate.js";
 // No production binding fallback. Transport must be supplied by reviewed caller.
@@ -57,19 +57,22 @@ export async function retrieveV3Reservation({id,getToken,transport}) {
     encodeURIComponent(id) +
     "&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false";
 
-  const r = await transport(url,{
-    method:"GET",
-    redirect:"error",
-    signal:AbortSignal.timeout(15000),
-    headers:{
-      Authorization:"Bearer "+token,
-      Accept:"application/json"
+  const deadline = boundedSignal(15000);
+  try {
+    const response = await transport(url, {
+      method: "GET",
+      redirect: "error",
+      signal: deadline.signal,
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/json"
+      }
+    });
+    if (!response.ok) {
+      throw Error("reservation_read_failed");
     }
-  });
-
-  if (!r.ok) {
-    throw Error("reservation_read_failed");
+    return parseV3Reservation(await response.json(), id);
+  } finally {
+    deadline.dispose();
   }
-
-  return parseV3Reservation(await r.json(),id);
 }

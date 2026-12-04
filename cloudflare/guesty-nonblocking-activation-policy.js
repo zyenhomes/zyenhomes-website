@@ -5,7 +5,8 @@ import {V2_ID,isV2Approval} from "../scripts/v2-inquiry-identity.mjs";
 import {APPROVED_QUOTE} from "../scripts/controlled-booking-identity.mjs";
 import {assertControlledApproval,assertControlledEnvironment} from "./guesty-nonblocking-controlled-guard.js";
 import {assertInquiryOnly} from "./guesty-nonblocking-contract.js";
-import {quoteReadUrl} from "./guesty-controlled-quote-read.js";
+import {boundedSignal,quoteReadUrl} from "./guesty-controlled-quote-read.js";
+export {boundedSignal};
 export const MAX_ACTIVATION_MS=900000;
 const origin="https://open-api.guesty.com";
 
@@ -14,12 +15,6 @@ const tokenUrl=origin+"/oauth2/token";
 // Worker-safe: the only values propagated are these fixed diagnostic codes.
 export const OAUTH_POLICY_FAILURES=Object.freeze(["window","redirect","method","sequence","body","content_type","keys","grant","scope","client_id","client_secret","timeout_setup"]);
 export function denyOAuth(field){throw Error("controlled_oauth_"+field);}
-export function boundedSignal(ms){
- // AbortSignal.timeout availability varies by runtime. Fall back to the standard controller.
- if(typeof AbortSignal.timeout==="function")return {signal:AbortSignal.timeout(ms),dispose:()=>{}};
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);
- return {signal:controller.signal,dispose:()=>clearTimeout(timer)};
-}
 export function assertActivationWindow(env,approval,now=Date.now()){
  assertControlledEnvironment(env);
  assertControlledApproval(approval,now);
@@ -52,6 +47,7 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
    if(options.redirect!=="error"){if(oauth)denyOAuth("redirect");throw Error("controlled_transport_denied");}
    if(oauth&&options.method!=="POST")denyOAuth("method");
    if(oauth&&(tokenSent||submitted))denyOAuth("sequence");
+   const exactQuoteGet=url===quoteReadUrl(approval.quoteId)&&options.method==="GET";
    if(url===tokenUrl&&options.method==="POST"&&!tokenSent&&!submitted){
      if(typeof options.body!=="string")denyOAuth("body");
      const type=new Headers(options.headers).get("content-type");
@@ -64,7 +60,7 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
      if(form.get("client_id")!==env.GUESTY_OPEN_API_CLIENT_ID)denyOAuth("client_id");
      if(form.get("client_secret")!==env.GUESTY_OPEN_API_CLIENT_SECRET)denyOAuth("client_secret");
      tokenSent=true;
-   }else if(url===quoteReadUrl(approval.quoteId)&&options.method==="GET"&&tokenSent&&!quoteRead&&!submitted&&options.body===undefined){
+   }else if(exactQuoteGet&&tokenSent&&!quoteRead&&!submitted&&options.body===undefined){
      quoteRead=true;
    }else if(url===submitUrl&&options.method==="POST"&&tokenSent&&quoteRead&&!submitted){
      const body=JSON.parse(options.body);
@@ -85,9 +81,10 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
    let deadline;
    try{deadline=boundedSignal(Math.min(15000,remaining));}catch{if(oauth)denyOAuth("timeout_setup");throw Error("controlled_transport_denied");}
    try{
-     // Match the standalone OAuth probe. Never follow or expose a redirect.
-     const response=await transport(url,{...options,redirect:oauth?"manual":"error",signal:deadline.signal});
-     if(oauth&&response?.status>=300&&response.status<400)return {ok:false,status:response.status};
+     // Never follow a redirect or return its headers or body.
+     const classifyRedirect=oauth||exactQuoteGet;
+     const response=await transport(url,{...options,redirect:classifyRedirect?"manual":"error",signal:deadline.signal});
+     if(classifyRedirect&&response?.status>=300&&response.status<400)return {ok:false,status:response.status};
      // Consume the bounded response before disposing the timer; preserve status and JSON interface.
      if(response&&typeof response.json==="function"){
        let data,invalid=false;

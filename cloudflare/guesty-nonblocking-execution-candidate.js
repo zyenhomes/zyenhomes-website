@@ -2,6 +2,7 @@ import {assertInquiryOnly,verifyV3InquiryResponse} from "./guesty-nonblocking-co
 // Unwired execution candidate. No default fetch and no live execution.
 import {INQUIRY_URL,LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
 import {classifyGuestyInquiryResponse} from "../scripts/guesty-inquiry-submission-adapter-offline.mjs";
+import {boundedSignal} from "./guesty-controlled-quote-read.js";
 export const EXECUTION_ENABLED=false;
 export async function executeIsolatedInquiry({env,body,token,transport,expectedUnitTypeId}={}){
  if(!EXECUTION_ENABLED||!LIVE_TEST_TRANSPORT_ENABLED||env?.GUESTY_ISOLATED_INQUIRY_TEST_ENABLED!=="true")
@@ -16,8 +17,10 @@ export async function executeWithInjectedTransport({body,token,transport,expecte
  !body.guest||Object.keys(body.guest).some(k=>!["firstName","lastName","email","phones"].includes(k))||
  typeof token!=="string"||!token.trim()||typeof transport!=="function")
  return {state:"blocked",reason:"unsafe_configuration",retryAutomatically:false};
+ let deadline;
  try{
- const response=await transport(INQUIRY_URL,{method:"POST",redirect:"error",signal:AbortSignal.timeout(15000),headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body)});
+ deadline=boundedSignal(15000);
+ const response=await transport(INQUIRY_URL,{method:"POST",redirect:"error",signal:deadline.signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body)});
  let payload;try{payload=await response.json()}catch{}
  if(response.status>=200&&response.status<300&&expectedUnitTypeId){
  const checked=verifyV3InquiryResponse(payload,{quoteId:body.quoteId,unitTypeId:expectedUnitTypeId});
@@ -25,4 +28,5 @@ export async function executeWithInjectedTransport({body,token,transport,expecte
  }
  return classifyGuestyInquiryResponse({status:response.status,body:payload});
  }catch{return classifyGuestyInquiryResponse({transportError:true});}
+ finally{deadline?.dispose();}
 }

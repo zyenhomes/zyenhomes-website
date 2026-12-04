@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import {requestGuestyOpenApiToken,OPEN_API_TOKEN_ENDPOINT} from "../cloudflare/guesty-open-api-auth.js";
-import {authFailure,QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
+import {authFailure,quoteReadUrl,retrieveControlledQuote,QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
 import {restrictControlledTransport,boundedSignal} from "../cloudflare/guesty-nonblocking-activation-policy.js";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 import {freshFlags} from "./v2-pinned-builds.mjs";
 import {buildControlledApproval,invokeControlledInquiry,ISOLATED_INQUIRY_URL} from "./controlled-inquiry-invocation.mjs";
 import {parseHandoff,WORKER_OAUTH_MODE} from "../cloudflare/guesty-v2-ephemeral-auth.js";
+import {executeWithInjectedTransport} from "../cloudflare/guesty-nonblocking-execution-candidate.js";
+import {retrieveV3Reservation} from "../cloudflare/guesty-nonblocking-runtime-candidate.js";
 const now=Date.parse(V2_ID.expiresAt)-600000,start=new Date(now-1000).toISOString(),cutoff=new Date(now+899000).toISOString();
 // End must be before quote expiration; use an earlier fixture.
 const time=Date.parse(V2_ID.expiresAt)-3600000,begin=new Date(time-1000).toISOString(),end=new Date(time+899000).toISOString();
@@ -54,6 +56,60 @@ for(const status of [401,403,429,503]){const guard=wrap(async()=>({ok:false,stat
 const original=AbortSignal.timeout;try{AbortSignal.timeout=undefined;const timer=boundedSignal(1000);assert.ok(timer.signal instanceof AbortSignal);timer.dispose();const guard=wrap(async()=>response());assert.equal((await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})})).ok,true);}finally{AbortSignal.timeout=original;}
 
 let runnerRequests=0;
+// Exercise the actual post-OAuth quote helper through the Worker policy.
+const nativeTimeout=AbortSignal.timeout;
+try {
+ AbortSignal.timeout=undefined;
+ for(const status of [200,302,403]){
+  const seen=[];
+  const quote={_id:approval.quoteId,accountId:TEST_BOOKING.accountId,unitTypeId:TEST_BOOKING.listingId,
+   checkInDateLocalized:TEST_BOOKING.checkIn,checkOutDateLocalized:TEST_BOOKING.checkOut,
+   guestsCount:TEST_BOOKING.guests,status:"valid",createdAt:new Date(time-1000).toISOString(),expiresAt:approval.quoteExpiresAt,
+   rates:{ratePlans:[{ratePlan:{_id:approval.ratePlanId,money:{currency:"CAD",invoiceItems:[{amount:approval.totalCents/100}]}}}]}};
+  const guard=wrap(async(url,options)=>{
+   seen.push(url);
+   if(url===OPEN_API_TOKEN_ENDPOINT)return response();
+   assert.equal(url,quoteReadUrl(approval.quoteId));
+   assert.equal(options.method,"GET");
+   assert.equal(options.redirect,"manual");
+   assert.equal(options.body,undefined);
+   assert.equal(new Headers(options.headers).get("authorization"),"Bearer fixture-token");
+   assert.ok(options.signal instanceof AbortSignal);
+   return {ok:status===200,status,json:async()=>{assert.notEqual(status,302);return quote;}};
+  });
+  const auth=await requestGuestyOpenApiToken({env,transport:(url,o)=>guard(url,{...o,redirect:"error"})});
+  assert.equal(auth.ok,true);
+  const read=()=>retrieveControlledQuote({id:approval.quoteId,account:TEST_BOOKING.accountId,
+   getToken:async()=>auth.accessToken,transport:guard,clock:()=>time});
+  if(status===200)assert.deepEqual(await read(),quote);
+  else await assert.rejects(read,{message:status===302?"quote_read_redirect":"quote_read_403"});
+  await assert.rejects(read,{message:"quote_read_transport"});
+  assert.deepEqual(seen,[OPEN_API_TOKEN_ENDPOINT,quoteReadUrl(approval.quoteId)]);
+ }
+ const id="b".repeat(24);
+ const body={quoteId:approval.quoteId,ratePlanId:approval.ratePlanId,status:"inquiry",
+  ignoreCalendar:false,ignoreTerms:false,ignoreBlocks:false,
+  guest:{firstName:"Zyen",lastName:"Test",email:approval.guestEmail,phones:[approval.guestPhone]}};
+ const methods=[];
+ const mock=async(url,options)=>{
+  methods.push(options.method);
+  assert.ok(options.signal instanceof AbortSignal);
+  assert.equal(options.redirect,"error");
+  if(options.method==="POST"){
+   assert.equal(url,"https://open-api.guesty.com/v1/reservations-v3/quote");
+   assert.deepEqual(JSON.parse(options.body),body);
+   return new Response(JSON.stringify({_id:id}),{status:201});
+  }
+  assert.equal(new URL(url).searchParams.get("reservationIds"),id);
+  return new Response(JSON.stringify([{_id:id}]));
+ };
+ await executeWithInjectedTransport({body,token:"fixture-token",transport:mock});
+ assert.deepEqual(await retrieveV3Reservation({id,getToken:async()=>"fixture-token",transport:mock}),{_id:id});
+ assert.deepEqual(methods,["POST","GET"]);
+} finally {
+ AbortSignal.timeout=nativeTimeout;
+}
+console.log("PASS: one bounded quote GET after OAuth on the Worker fallback, with redirects closed and HTTP 403 preserved");
 const workerIngressToken="x".repeat(64);
 const runnerResult=await invokeControlledInquiry({
  approval,token:workerIngressToken,deadline:end,now:()=>time,
