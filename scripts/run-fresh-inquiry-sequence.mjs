@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
-import {DISABLED_ACTIVE,planFreshRestrictedRelease} from "./controlled-activation-release-plan.mjs";
+import {DISABLED_ACTIVE,planFreshInquiryExecution} from "./controlled-activation-release-plan.mjs";
 import {buildControlledApproval,invokeControlledInquiry} from "./controlled-inquiry-invocation.mjs";
 import {runV2Sequence} from "./wire-v2-inquiry.mjs";
 
@@ -36,7 +36,7 @@ export async function runFreshInquirySequence({
    throw Error("fresh_inquiry_adapters_missing");
  const {activeVersion,recoveryVersion,attemptCount,record}=await preflight();
  const quote=VERIFIED_FRESH_QUOTE;
- const plan=planFreshRestrictedRelease({start,cutoff,now:clock(),quoteId:record?.quoteId,
+ const plan=planFreshInquiryExecution({start,cutoff,now:clock(),quoteId:record?.quoteId,
   ratePlanId:record?.ratePlanId,totalCents:record?.totalCents,sourceCommit:head,
   activeVersion,recoveryVersion,attemptCount});
  if(record.currency!==quote.currency||record.expiresAt!==quote.expiresAt||

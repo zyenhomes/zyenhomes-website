@@ -6,7 +6,7 @@ import {pathToFileURL} from "node:url";
 import {VERIFIED_FRESH_QUOTE as quote} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {BASELINE_VERSION,TARGET} from "./nonblocking-upload-preflight.mjs";
-import {DISABLED_ACTIVE,planFreshRestrictedRelease} from "./controlled-activation-release-plan.mjs";
+import {DISABLED_ACTIVE,planFreshInquiryExecution} from "./controlled-activation-release-plan.mjs";
 import {SECRET_SOURCE} from "./controlled-activation-artifact.mjs";
 import {makeCloudflareFreshInquiry} from "./v2-concrete-transports.mjs";
 import {planFreshInquiryVersion,verifyV2Receipt} from "./v2-version-artifact.mjs";
@@ -27,7 +27,7 @@ export function authorizeFreshControlledInquiry({env,head,now=Date.now()}={}){
     env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||
     !/^[1-9][0-9]{0,19}$/.test(env.GITHUB_RUN_ID??""))
   throw Error("fresh_inquiry_workflow_approval_invalid");
- const plan=planFreshRestrictedRelease({start,cutoff,now,quoteId,ratePlanId:quote.ratePlanId,
+ const plan=planFreshInquiryExecution({start,cutoff,now,quoteId,ratePlanId:quote.ratePlanId,
   totalCents:quote.totalCents,sourceCommit:head,activeVersion:DISABLED_ACTIVE,
   recoveryVersion:BASELINE_VERSION,attemptCount:0});
  return {checksum,start,cutoff,plan};

@@ -17,9 +17,14 @@ export function planFreshRestrictedRelease(input){
  return planRelease(input,VERIFIED_FRESH_QUOTE,480000);
 }
 
-function planRelease({start,cutoff,now=Date.now(),quoteId,ratePlanId,totalCents,sourceCommit,activeVersion,recoveryVersion,attemptCount}={},quote,minWindowMs){
+export function planFreshInquiryExecution(input){
+ return planRelease(input,VERIFIED_FRESH_QUOTE,480000,true);
+}
+
+function planRelease({start,cutoff,now=Date.now(),quoteId,ratePlanId,totalCents,sourceCommit,activeVersion,recoveryVersion,attemptCount}={},quote,minWindowMs,allowOpen=false){
  if(!Number.isFinite(now)||!canonical(start)||!canonical(cutoff)||
-    Date.parse(start)<now||Date.parse(cutoff)<=Date.parse(start)||
+    (!allowOpen&&Date.parse(start)<now)||(allowOpen&&now+360000>=Date.parse(cutoff))||
+    Date.parse(cutoff)<=Date.parse(start)||
     Date.parse(cutoff)-Date.parse(start)>900000||Date.parse(cutoff)-Date.parse(start)<minWindowMs||
     Date.parse(cutoff)>Date.parse(quote.expiresAt)||
     quoteId!==quote.quoteId||ratePlanId!==quote.ratePlanId||totalCents!==quote.totalCents||
