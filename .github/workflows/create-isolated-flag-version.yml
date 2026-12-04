@@ -2004,7 +2004,7 @@ jobs:
     needs: run_fresh_controlled_inquiry
     # Disabled until explicit approval covers independent recovery.
     if: >-
-      ${{ always() && github.event_name == 'workflow_dispatch' &&
+      ${{ always() && false && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' &&
           (startsWith(inputs.confirmation, format('RECOVER_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) ||
            (startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) &&
