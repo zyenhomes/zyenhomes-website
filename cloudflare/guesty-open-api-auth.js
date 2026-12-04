@@ -28,8 +28,6 @@ export async function requestGuestyOpenApiToken({ env, transport, now = Date.now
     const diagnostic=codes.find(x=>e?.message==="controlled_oauth_"+x);
     return Object.freeze({ ok: false, reason: "transport_error", ...(diagnostic?{diagnostic}:{}) });
   }
-  if (response?.status >= 300 && response.status < 400)
-    return Object.freeze({ ok: false, reason: "transport_error", diagnostic: "redirect" });
   if (!response?.ok)
     return Object.freeze({ ok: false, reason: "authentication_rejected", status: response?.status ?? null });
   let body;

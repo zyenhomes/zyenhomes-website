@@ -10,6 +10,7 @@ export function authFailure(result){
  if(reason==="missing_open_api_credentials")return "quote_auth_missing_credentials";
  if(reason==="transport_error"||reason==="missing_transport")return OAUTH_DIAGNOSTICS.includes(result?.diagnostic)?"quote_auth_transport_"+result.diagnostic:"quote_auth_transport";
  if(reason==="authentication_rejected"){
+ if(Number.isInteger(status)&&status>=300&&status<400)return "quote_auth_transport_redirect";
  if([401,403,429].includes(status))return "quote_auth_"+status;
  if(Number.isInteger(status)&&status>=500&&status<=599)return "quote_auth_5xx";
  return "quote_auth_rejected";
