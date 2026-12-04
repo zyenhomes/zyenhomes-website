@@ -1000,7 +1000,7 @@ jobs:
           console.log(JSON.stringify(record));
           JS
   inspect_fresh_prepared_inquiry:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'VERIFY_FRESH_PREPARED_INQUIRY ') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (startsWith(inputs.confirmation, 'VERIFY_FRESH_PREPARED_INQUIRY ') || inputs.confirmation == format('RECONCILE_FRESH_INQUIRY {0} 6b1225ea822a1811642448f8', github.sha)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1032,13 +1032,24 @@ jobs:
           import {execFileSync} from "node:child_process";
           import {openControlledBookingStore,VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-record.mjs";
           const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
-          if(head!==process.env.GITHUB_SHA||
-             process.env.APPROVAL!=="VERIFY_FRESH_PREPARED_INQUIRY "+head+" "+VERIFIED_FRESH_QUOTE.quoteId)
+          const reconcile=process.env.APPROVAL==="RECONCILE_FRESH_INQUIRY "+head+" "+VERIFIED_FRESH_QUOTE.quoteId;
+          if(head!==process.env.GITHUB_SHA||(!reconcile&&
+             process.env.APPROVAL!=="VERIFY_FRESH_PREPARED_INQUIRY "+head+" "+VERIFIED_FRESH_QUOTE.quoteId))
             throw Error("fresh_prepared_inquiry_verification_approval_required");
           const store=await openControlledBookingStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
           });
-          const audit=await store.inspectInquiryAudit();
+          const audit=await store.inspectInquiryAudit({expectedQuoteId:VERIFIED_FRESH_QUOTE.quoteId});
+          if(reconcile){
+            const knownOutcomes=["manual_review","failed","uncertain","processing","claimed","pending","submitted","synced"];
+            const knownStatuses=["pending","processing","manual_review","failed","synced"];
+            console.log(JSON.stringify({quoteId:VERIFIED_FRESH_QUOTE.quoteId,
+              syncStatus:knownStatuses.includes(audit.syncStatus)?audit.syncStatus:"other",
+              attemptCount:audit.attemptCount,auditRows:audit.audit.length,
+              outcomes:audit.audit.map(row=>({outcome:knownOutcomes.includes(row.outcome)?row.outcome:"other",
+                guestyReferenceRecorded:typeof row.reference==="string"&&row.reference.length>0}))}));
+            process.exit(0);
+          }
           if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)
             throw Error("inquiry_already_attempted_do_not_retry");
           console.log("PASS: pending isolated booking with zero inquiry attempts");

@@ -165,13 +165,15 @@ export async function openControlledBookingStore({account,token,transport}={}){
         throw Error("fresh_quote_link_unverified_do_not_retry");
       return Object.freeze({requestId:row.request_id,quoteId:row.guesty_quote_id,totalCents:row.quote_total_cents});
     },
-    async inspectInquiryAudit(){
+    async inspectInquiryAudit({expectedQuoteId}={}){
       const status=await preflight();
       if(status.quoteAttempts!==1||status.bookingRecords!==1)throw Error("controlled_record_not_ready");
       const rows=await query("SELECT attempt_id,outcome,guesty_reference FROM guesty_inquiry_sync_attempts WHERE request_id=?",[CONTROLLED_REQUEST_ID]);
       const record=await query(READ_RECORD_SQL,[CONTROLLED_REQUEST_ID]);
       if(record.results.length!==1||record.results[0].request_id!==CONTROLLED_REQUEST_ID)throw Error("controlled_record_not_ready");
       const r=record.results[0];
+      if(expectedQuoteId!==undefined&&r.guesty_quote_id!==expectedQuoteId)
+        throw Error("inquiry_audit_quote_mismatch");
       return Object.freeze({syncStatus:r.guesty_sync_status,attemptCount:r.guesty_sync_attempt_count,audit:rows.results.map(a=>({attemptId:a.attempt_id,outcome:a.outcome,reference:a.guesty_reference}))});
     },
     async inspectApprovedQuote({expected,now=Date.now()}={}){

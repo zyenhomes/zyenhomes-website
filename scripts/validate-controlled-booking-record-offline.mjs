@@ -129,6 +129,9 @@ for(const scenario of ["expired","wrong run","wrong claim key","prior inquiry","
     const results=await Promise.allSettled([store.linkFreshQuote(options),store.linkFreshQuote(options)]);
     assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
     assert.deepEqual(readBooking(),{...before,guesty_quote_id:expected.quoteId,quote_total_cents:expected.totalCents});
+    await assert.rejects(()=>store.inspectInquiryAudit({expectedQuoteId:PREVIOUS_CONSUMED_QUOTE.quoteId}),
+      /inquiry_audit_quote_mismatch/);
+    assert.equal((await store.inspectInquiryAudit({expectedQuoteId:expected.quoteId})).attemptCount,0);
     const record=await store.readFreshPreparedRecord(options);
     assert.deepEqual(record,{
       quoteId:expected.quoteId,ratePlanId:expected.ratePlanId,expiresAt:expected.expiresAt,
