@@ -5,7 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
 import {authorizeQuote,authorizeReplacementQuote} from "./authorize-controlled-quote.mjs";
-import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
@@ -13,6 +13,7 @@ import {QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
   CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,
   REPLACEMENT_QUOTE_TEST_KEY,FRESH_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE,createIsolatedFreshQuoteStore,
   CLAIM_NEXT_QUOTE_SQL,NEXT_QUOTE_TEST_KEY,CONSUMED_INQUIRY_CLOSURE,createIsolatedNextQuoteStore,
+  CLAIM_POST_RUN_130_QUOTE_SQL,POST_RUN_130_QUOTE_TEST_KEY,RUN_130_CLOSURE,createIsolatedPostRun130QuoteStore,
   CLAIM_POST_RUN_125_QUOTE_SQL,POST_RUN_125_QUOTE_TEST_KEY,RUN_125_CLOSURE,createIsolatedPostRun125QuoteStore,
   CLAIM_POST_RUN_120_QUOTE_SQL,POST_RUN_120_QUOTE_TEST_KEY,RUN_120_CLOSURE,createIsolatedPostRun120QuoteStore,
   CLAIM_POST_RUN_114_QUOTE_SQL,POST_RUN_114_QUOTE_TEST_KEY,RUN_114_CLOSURE,createIsolatedPostRun114QuoteStore,
@@ -46,7 +47,7 @@ function fixture(){
     assert.equal(opts.method,"POST");
     queryCalls++;
     const {sql,params}=JSON.parse(opts.body);
-    assert.ok([CLAIM_QUOTE_SQL,CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,CLAIM_NEXT_QUOTE_SQL,CLAIM_FOLLOWUP_QUOTE_SQL,CLAIM_POST_RUN_114_QUOTE_SQL,CLAIM_POST_RUN_125_QUOTE_SQL,CLAIM_POST_RUN_120_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
+    assert.ok([CLAIM_QUOTE_SQL,CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,CLAIM_NEXT_QUOTE_SQL,CLAIM_FOLLOWUP_QUOTE_SQL,CLAIM_POST_RUN_114_QUOTE_SQL,CLAIM_POST_RUN_130_QUOTE_SQL,CLAIM_POST_RUN_125_QUOTE_SQL,CLAIM_POST_RUN_120_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
     const results=db.prepare(sql).all(...params);
     const changes=sql===READ_REPLACEMENT_QUOTE_GUARDS_SQL?0:db.prepare("SELECT changes() AS n").get().n;
     return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
@@ -251,7 +252,7 @@ console.log("PASS: one replacement quote claim, guarded by the expired quote and
   const requiredGate="    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_REPLACEMENT_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}";
   assert.ok([requiredGate,requiredGate.replace("github.event_name","false && github.event_name")].includes(gate));
   assert.match(job,/authorize-controlled-quote\.mjs --replacement/);
-  assert.match(job,/createIsolatedPostRun125QuoteStore/);
+  assert.match(job,/createIsolatedPostRun130QuoteStore/);
   console.log("PASS: separate commit-pinned first-attempt replacement approval and restricted workflow gate");
 }
 
@@ -522,3 +523,48 @@ console.log("PASS: one follow-up claim after run 120, with all six prior quote a
   f.db.close();
 }
 console.log("PASS: one follow-up claim after run 125, with all seven prior quote audits preserved");
+
+{
+  const f=replacementFixture();
+  const q=RUN_130_CONSUMED_QUOTE;
+  const insert=f.db.prepare(`INSERT INTO controlled_quote_attempts
+    (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
+    VALUES (?,?,?,'verified',?,?,?,?,?)`);
+  for(const [key,quote] of [[REPLACEMENT_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE],[FRESH_QUOTE_TEST_KEY,CONSUMED_FRESH_QUOTE],[NEXT_QUOTE_TEST_KEY,PREVIOUS_CONSUMED_QUOTE],[FOLLOWUP_QUOTE_TEST_KEY,RUN_114_CONSUMED_QUOTE],[POST_RUN_114_QUOTE_TEST_KEY,RUN_120_CONSUMED_QUOTE],[POST_RUN_120_QUOTE_TEST_KEY,RUN_125_CONSUMED_QUOTE],[POST_RUN_125_QUOTE_TEST_KEY,q]])
+    insert.run(key,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,
+      quote.ratePlanId,quote.currency,quote.totalCents);
+  f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?").run(q.quoteId);
+  const ref="refs/tags/isolated-fresh-inquiry-"+q.quoteId;
+  let target="0".repeat(40);
+  const github={githubToken:"mock",githubTransport:async(url,options)=>{
+    assert.equal(url,"https://api.github.com/repos/zyenhomes/zyenhomes-website/git/ref/"+ref.slice(5));
+    assert.equal(options.method,"GET");
+    return {status:200,json:async()=>({ref,object:{sha:target,type:"commit"}})};
+  }};
+  await assert.rejects(()=>createIsolatedPostRun130QuoteStore(f.options,github),/consumed_quote_claim_unverified/);
+  assert.equal(f.counts().queryCalls,0);
+  target=RUN_130_CLOSURE;
+  const store=await createIsolatedPostRun130QuoteStore(f.options,github);
+  f.db.exec("INSERT INTO guesty_inquiry_sync_attempts SELECT request_id FROM booking_requests");
+  await assert.rejects(()=>runClaimedControlledQuote({...f.input,store}),/already_consumed/);
+  assert.equal(f.counts().authCalls,0);
+  f.db.exec("DELETE FROM guesty_inquiry_sync_attempts");
+  f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?").run(RUN_125_CONSUMED_QUOTE.quoteId);
+  await assert.rejects(()=>runClaimedControlledQuote({...f.input,store}),/already_consumed/);
+  assert.equal(f.counts().authCalls,0);
+  f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?").run(q.quoteId);
+  const audits=f.db.prepare("SELECT * FROM controlled_quote_attempts ORDER BY test_key").all();
+  const booking=f.db.prepare("SELECT * FROM booking_requests").get();
+  const results=await Promise.allSettled([
+    runClaimedControlledQuote({...f.input,store}),
+    runClaimedControlledQuote({...f.input,store,runId:"101",commitSha:otherSha}),
+  ]);
+  assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
+  assert.equal(f.counts().authCalls,1);
+  assert.equal(f.counts().quoteCalls,1);
+  assert.deepEqual(f.db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key<>? ORDER BY test_key")
+    .all(POST_RUN_130_QUOTE_TEST_KEY),audits);
+  assert.deepEqual(f.db.prepare("SELECT * FROM booking_requests").get(),booking);
+  f.db.close();
+}
+console.log("PASS: one follow-up claim after run 130, with all eight prior quote audits preserved");

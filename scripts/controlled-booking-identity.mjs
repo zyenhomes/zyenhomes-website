@@ -28,11 +28,12 @@ export const RUN_125_CONSUMED_QUOTE=Object.freeze({
   sourceRun:"47395824026",sourceCommit:"a5b77a11108efdb6b6afd68f881fa138d098c787",
   ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
 });
-export const VERIFIED_FRESH_QUOTE=Object.freeze({
+export const RUN_130_CONSUMED_QUOTE=Object.freeze({
   quoteId:"6b133464245eb97a7267299b",expiresAt:"2026-12-05T21:45:09.006Z",
   sourceRun:"47430721668",sourceCommit:"dc41ba0fbf11f795f59517135bb6277415ff9daf",
   ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
 });
+export const VERIFIED_FRESH_QUOTE=RUN_130_CONSUMED_QUOTE;
 export function assertApprovedAudit(a,expected,now=Date.now()){
  if(!Number.isFinite(now)||!expected||a?.quote_id!==expected.quoteId||
     a.rate_plan_id!==expected.ratePlanId||a.currency!==expected.currency||

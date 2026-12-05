@@ -728,7 +728,7 @@ jobs:
           node scripts/authorize-controlled-quote.mjs --replacement
           node --experimental-default-type=module <<'JS'
           import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
-          import {createIsolatedPostRun125QuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {createIsolatedPostRun130QuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
           import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
 
           const bookingStore=await openControlledBookingStore({
@@ -740,7 +740,7 @@ jobs:
           if(preflight.quoteAttempts!==1||preflight.bookingRecords!==1)
             throw Error("replacement_quote_preflight_invalid");
 
-          const store=await createIsolatedPostRun125QuoteStore({
+          const store=await createIsolatedPostRun130QuoteStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,
             token:process.env.CLOUDFLARE_API_TOKEN,
             transport:fetch
