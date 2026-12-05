@@ -33,7 +33,11 @@ export const RUN_130_CONSUMED_QUOTE=Object.freeze({
   sourceRun:"47430721668",sourceCommit:"dc41ba0fbf11f795f59517135bb6277415ff9daf",
   ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
 });
-export const VERIFIED_FRESH_QUOTE=RUN_130_CONSUMED_QUOTE;
+export const VERIFIED_FRESH_QUOTE=Object.freeze({
+  quoteId:"6b135fa5be176811842e4670",expiresAt:"2026-12-06T00:49:42.111Z",
+  sourceRun:"47456480067",sourceCommit:"b59f58816dffe77730caefeec0ddb8c2970dcd01",
+  ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:166140
+});
 export function assertApprovedAudit(a,expected,now=Date.now()){
  if(!Number.isFinite(now)||!expected||a?.quote_id!==expected.quoteId||
     a.rate_plan_id!==expected.ratePlanId||a.currency!==expected.currency||
