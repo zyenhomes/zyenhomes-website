@@ -1,0 +1,109 @@
+name: Validate nonblocking inquiry candidate (offline)
+on:
+  pull_request:
+    paths:
+      - 'cloudflare/guesty-nonblocking-*.js'
+      - 'cloudflare/guesty-v2-ephemeral-auth.js'
+      - 'cloudflare/guesty-isolated-oauth-connectivity.js'
+      - 'cloudflare/guesty-isolated-oauth-probe-worker.js'
+      - 'cloudflare/wrangler.isolated-oauth-probe.toml'
+      - 'scripts/rehearse-isolated-oauth-probe.mjs'
+      - 'scripts/isolated-oauth-probe-adapters.mjs'
+      - 'scripts/plan-isolated-oauth-probe-upload.mjs'
+      - 'scripts/upload-isolated-oauth-probe.mjs'
+      - 'scripts/recover-isolated-oauth-probe.mjs'
+      - 'scripts/run-isolated-oauth-probe.mjs'
+      - 'scripts/validate-isolated-oauth-probe-run.mjs'
+      - 'scripts/validate-isolated-oauth-probe-upload-recovery.mjs'
+      - 'scripts/validate-isolated-oauth-probe-adapters.mjs'
+      - 'scripts/validate-isolated-oauth-probe-rehearsal.mjs'
+      - 'scripts/validate-isolated-oauth-connectivity.mjs'
+      - 'scripts/validate-v2-ephemeral-auth.mjs'
+      - 'scripts/validate-v2-worker-oauth-transport.mjs'
+      - 'scripts/validate-nonblocking-*.mjs'
+      - 'scripts/isolated-privacy-settings.mjs'
+      - 'scripts/run-isolated-privacy-exercise.mjs'
+      - 'scripts/validate-isolated-privacy-exercise-wiring.mjs'
+      - 'scripts/isolated-privacy-recovery.mjs'
+      - 'scripts/isolated-privacy-github-store.mjs'
+      - 'scripts/validate-isolated-privacy-github-store.mjs'
+      - 'scripts/validate-isolated-privacy-settings.mjs'
+      - 'scripts/controlled-guesty-quote.mjs'
+      - 'scripts/validate-controlled-guesty-quote-offline.mjs'
+      - 'scripts/controlled-guesty-quote-claim.mjs'
+      - 'scripts/controlled-booking-record.mjs'
+      - 'scripts/controlled-inquiry-invocation.mjs'
+      - 'scripts/validate-controlled-booking-record-offline.mjs'
+      - 'scripts/validate-controlled-guesty-quote-claim-offline.mjs'
+      - 'cloudflare/isolated-migrations/0001_controlled_quote_attempt.sql'
+      - '.github/workflows/create-isolated-flag-version.yml'
+      - '.github/workflows/validate-nonblocking-inquiry-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Candidate validation
+        run: |
+          node scripts/validate-nonblocking-inquiry-candidate.mjs
+          node scripts/validate-nonblocking-response-candidate.mjs
+          node scripts/validate-nonblocking-submission-candidate.mjs
+          node scripts/validate-nonblocking-live-test-candidate.mjs
+          node scripts/validate-nonblocking-http-candidate.mjs
+          node scripts/validate-nonblocking-e2e-candidate.mjs
+          node scripts/validate-nonblocking-isolated-worker.mjs
+          node scripts/validate-nonblocking-live-orchestration.mjs
+          node scripts/validate-nonblocking-upload-preflight.mjs
+          node scripts/validate-nonblocking-version-upload.mjs
+          node scripts/validate-nonblocking-trusted-candidate.mjs
+          node scripts/validate-guesty-d1-claim-executor-offline.mjs
+          node scripts/validate-guesty-d1-claim-adapter-offline.mjs
+          node scripts/validate-guesty-inquiry-submission-adapter-offline.mjs
+          node scripts/validate-controlled-guesty-quote-offline.mjs
+          node scripts/validate-controlled-guesty-quote-claim-offline.mjs
+          node scripts/validate-controlled-booking-record-offline.mjs
+          node scripts/validate-nonblocking-controlled-guard.mjs
+          node scripts/validate-nonblocking-controlled-invocation.mjs
+          node scripts/validate-nonblocking-activation-policy.mjs
+          node scripts/validate-controlled-quote-read.mjs
+          node scripts/validate-existing-guesty-quote-diagnostic.mjs
+          node scripts/validate-authenticate-and-read-existing-quote.mjs
+          node scripts/validate-compare-new-guesty-quote.mjs
+          node scripts/validate-v2-quote-registration.mjs
+          node scripts/validate-v2-inquiry-preparation.mjs
+          node scripts/validate-v2-registration-adapter.mjs
+          node scripts/validate-v2-executable-wiring.mjs
+          node scripts/validate-v2-concrete-transports.mjs
+          node scripts/validate-v2-protected-read.mjs
+          node scripts/validate-v2-release-infrastructure.mjs
+          node scripts/validate-v2-pinned-registration.mjs
+          node scripts/validate-v2-build-and-registration.mjs
+          node scripts/validate-v2-pinned-builds.mjs
+          node scripts/validate-v2-registration-execution.mjs
+          node scripts/validate-v2-registration-now.mjs
+          node scripts/validate-v2-inquiry-now.mjs
+          node scripts/validate-v2-worker-oauth-transport.mjs
+          node scripts/validate-isolated-oauth-connectivity.mjs
+          node scripts/validate-isolated-oauth-probe-rehearsal.mjs
+          node scripts/validate-isolated-oauth-probe-adapters.mjs
+          node scripts/validate-isolated-oauth-probe-upload-recovery.mjs
+          node scripts/validate-isolated-oauth-probe-run.mjs
+          node scripts/validate-v2-runtime-stability.mjs
+          node scripts/validate-v2-ephemeral-auth.mjs
+          node scripts/validate-v2-handoff-release.mjs
+          node scripts/validate-v2-privacy-diagnostic.mjs
+          node scripts/validate-isolated-privacy-settings.mjs
+          node scripts/validate-isolated-privacy-github-store.mjs
+          node scripts/validate-isolated-privacy-exercise-wiring.mjs
+          node scripts/validate-nonblocking-activation-release-plan.mjs
+          node scripts/validate-nonblocking-activation-artifact.mjs
+          node scripts/validate-nonblocking-activation-version-only.mjs
+          node scripts/validate-nonblocking-activation-deployment.mjs

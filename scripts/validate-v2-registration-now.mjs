@@ -1,0 +1,10 @@
+import assert from "node:assert/strict";
+import {authorizeImmediate,immediateWindow,executeImmediate} from "./execute-v2-registration-now.mjs";
+import {BUILDS} from "./v2-pinned-builds.mjs";
+import {V2_ID} from "./v2-inquiry-identity.mjs";
+const head="a".repeat(40),now=Date.parse(V2_ID.expiresAt)-3600000,env={GITHUB_SHA:head,GITHUB_REPOSITORY:"zyenhomes/zyenhomes-website",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"REGISTER_V2_NOW "+head+" "+BUILDS.registration.checksum};
+assert.throws(()=>authorizeImmediate({env,head,now}),{message:"v2_immediate_approval_invalid"});const w=immediateWindow(now);assert.equal(Date.parse(w.start)-now,120000);assert.equal(Date.parse(w.cutoff)-Date.parse(w.start),900000);
+for(const patch of [{GITHUB_RUN_ATTEMPT:"2"},{APPROVAL:"wrong"},{GITHUB_REF:"refs/heads/main"}])assert.throws(()=>authorizeImmediate({env:{...env,...patch},head,now}));
+assert.throws(()=>immediateWindow(Date.parse(V2_ID.expiresAt)-1000));
+let calls=0;await assert.rejects(()=>executeImmediate({env,head,clock:()=>now,transport:async()=>{calls++}}),{message:"v2_immediate_approval_invalid"});assert.equal(calls,0);
+console.log("PASS: exact immediate authorization, bounded fresh window, no calls on invalid contact; shared atomic claim and recovery tests retained");

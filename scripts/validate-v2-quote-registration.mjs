@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import {COMPARISON_EVIDENCE as e,V2_KEY,V2_REQUEST,prepareV2Registration} from "./prepare-v2-quote-registration.mjs";
+import {TEST_BOOKING as b} from "./controlled-guesty-quote.mjs";
+import {readFileSync} from "node:fs";
+const now=Date.parse(e.expiresAt)-600000;
+const raw={_id:e.quoteId,accountId:b.accountId,unitTypeId:b.listingId,checkInDateLocalized:b.checkIn,checkOutDateLocalized:b.checkOut,guestsCount:b.guests,createdAt:new Date(now-1000).toISOString(),expiresAt:e.expiresAt,rates:{ratePlans:[{ratePlan:{_id:"mock-verified-plan",money:{currency:"CAD",invoiceItems:[{amount:1661.4}]}}}]}};
+const input={raw,httpStatus:200,verifiedRatePlanId:"mock-verified-plan",sourceRun:e.sourceRun,sourceCommit:e.sourceCommit,tagRef:e.tag,tagSha:e.sourceCommit,guest:{email:"test@example.com",phone:"+14165550123"},now};
+const plan=prepareV2Registration(input);assert.equal(plan.writeAuthorized,false);assert.equal(plan.requestId,V2_REQUEST);assert.equal(plan.audit.params[0],V2_KEY);assert.equal(plan.record.params[9],V2_KEY);assert.equal(plan.audit.params[3],e.quoteId);assert.match(plan.audit.sql,/NOT EXISTS/);assert.match(plan.record.sql,/NOT EXISTS/);
+for(const patch of [{verifiedRatePlanId:undefined},{verifiedRatePlanId:"wrong"},{httpStatus:410},{sourceRun:"wrong"},{tagSha:"wrong"},{now:Date.parse(e.expiresAt)},{raw:{...raw,status:"expired"}},{raw:{...raw,guestsCount:7}}])assert.throws(()=>prepareV2Registration({...input,...patch}));
+assert.match(readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8"),/prepare_v2_quote_registration:\s*#[^\n]*\n\s*if: \$\{\{ false \}\}/);
+console.log("PASS: v2 provenance and insert-only registration plan; missing rate plan and expired or mismatched quote blocked");
