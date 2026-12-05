@@ -1,7 +1,7 @@
 // Offline-testable coordinator. All Cloudflare operations must be supplied by the caller.
 import {createHash} from "node:crypto";
 import {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
-import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY} from "./controlled-booking-record.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 import {DISABLED_ACTIVE,planFreshInquiryExecution} from "./controlled-activation-release-plan.mjs";
 import {buildControlledApproval,invokeControlledInquiry} from "./controlled-inquiry-invocation.mjs";
@@ -20,7 +20,7 @@ export function verifyFreshInquiryBuild({head,receipt,bundle,checksum}={}){
     receipt.flags?.GUESTY_V2_AUTH_MODE!=="worker_oauth"||
     receipt.flags?.GUESTY_CONTROLLED_V2_QUOTE_ID!==quote.quoteId||
     receipt.flags?.GUESTY_CONTROLLED_V2_RATE_PLAN_ID!==quote.ratePlanId||
-    V2_ID.requestId!==CONTROLLED_REQUEST_ID||
+    V2_ID.requestId!==CONTROLLED_REQUEST_ID||V2_ID.testKey!==FRESH_BOOKING_QUOTE_TEST_KEY||
     Object.entries(quote).some(([field,value])=>V2_ID[field]!==value))
    throw Error("fresh_inquiry_build_mismatch");
  return true;

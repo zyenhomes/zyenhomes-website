@@ -6,12 +6,14 @@ import {pathToFileURL} from "node:url";
 import {VERIFIED_FRESH_QUOTE as quote} from "./controlled-booking-identity.mjs";
 import {BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
-import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY} from "./controlled-booking-record.mjs";
 
 const dir=process.argv[2];
 const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
 const bundle=readFileSync(join(dir,"bundle",receipt.entry));
 const {runFreshInquirySequence}=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
+const {V2_ID}=await import(pathToFileURL(join(dir,"source","scripts","v2-inquiry-identity.mjs")));
+assert.equal(V2_ID.testKey,FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
 const start=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START);
 const cutoff=receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE;
 for(const scenario of ["success","window already open","window too late","network","rejected","redacted","deploy","unstable","audit","restore","wrong booking","bad bundle"]){

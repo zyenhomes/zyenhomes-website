@@ -5,6 +5,7 @@ import {POST_RUN_125_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-qu
 import {RUN_125_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
+export const FRESH_BOOKING_QUOTE_TEST_KEY=POST_RUN_125_QUOTE_TEST_KEY;
 export {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 export const CONTROLLED_REQUEST_ID="controlled-149-20270118-20270120-v1";
 export const PROPERTY_ID="149-tyrolean";
@@ -145,7 +146,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
     preflight,
     readPreparedRecord,
     readFreshPreparedRecord({guest,expected=VERIFIED_FRESH_QUOTE,now=Date.now()}={}){
-      return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},POST_RUN_125_QUOTE_TEST_KEY);
+      return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},FRESH_BOOKING_QUOTE_TEST_KEY);
     },
     async linkFreshQuote({guest,expected=VERIFIED_FRESH_QUOTE}={}){
       const contactInfo=contact(guest,expected.quoteId);
@@ -156,7 +157,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
         TEST_BOOKING.checkIn,TEST_BOOKING.checkOut,String(TEST_BOOKING.guests),
         contactInfo.name,contactInfo.email,contactInfo.phone,
         RUN_125_CONSUMED_QUOTE.quoteId,String(RUN_125_CONSUMED_QUOTE.totalCents),CONTROLLED_REQUEST_ID,expected.quoteId,
-        POST_RUN_125_QUOTE_TEST_KEY,expected.quoteId,expected.expiresAt,expected.ratePlanId,
+        FRESH_BOOKING_QUOTE_TEST_KEY,expected.quoteId,expected.expiresAt,expected.ratePlanId,
         String(expected.totalCents),expected.sourceRun,expected.sourceCommit
       ]);
       const row=r.results[0];
