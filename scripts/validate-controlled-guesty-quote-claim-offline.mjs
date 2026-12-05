@@ -8,8 +8,8 @@ import {authorizeQuote,authorizeReplacementQuote} from "./authorize-controlled-q
 import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
+import {TEST_BOOKING,PLATER_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
+import {PLATER_QUOTE_TEST_KEY,runClaimedPlaterQuote,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
   CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,
   REPLACEMENT_QUOTE_TEST_KEY,FRESH_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE,createIsolatedFreshQuoteStore,
   CLAIM_NEXT_QUOTE_SQL,NEXT_QUOTE_TEST_KEY,CONSUMED_INQUIRY_CLOSURE,createIsolatedNextQuoteStore,
@@ -568,3 +568,31 @@ console.log("PASS: one follow-up claim after run 125, with all seven prior quote
   f.db.close();
 }
 console.log("PASS: one follow-up claim after run 130, with all eight prior quote audits preserved");
+
+for(const wrongListing of [false,true]){
+  const f=fixture();
+  f.db.prepare(CLAIM_QUOTE_SQL).get(QUOTE_TEST_KEY,"100",sha);
+  const prior=f.row();
+  let requests=0;
+  const transport=async(url,options)=>{
+    if(url.startsWith(root))return f.options.transport(url,options);
+    requests++;
+    assert.equal(new URL(url).pathname,"/v1/quotes");
+    assert.equal(options.method,"POST");
+    const {listingId,checkInDateLocalized,checkOutDateLocalized,guestsCount}=JSON.parse(options.body);
+    assert.deepEqual([listingId,checkInDateLocalized,checkOutDateLocalized,guestsCount],
+      ["69140412df75040043bc8c0d","2027-01-18","2027-01-20",6]);
+    return {ok:true,json:async()=>({...quote(),unitTypeId:wrongListing?TEST_BOOKING.listingId:PLATER_TEST_BOOKING.listingId})};
+  };
+  const input={...f.input,...f.options,transport};
+  if(wrongListing)await assert.rejects(()=>runClaimedPlaterQuote(input),/quote_attempt_uncertain_do_not_retry/);
+  else assert.equal((await runClaimedPlaterQuote(input)).totalCents,157950);
+  await assert.rejects(()=>runClaimedPlaterQuote({...input,runId:"101",commitSha:otherSha}),/already_consumed/);
+  assert.equal(f.counts().authCalls,1);
+  assert.equal(requests,1);
+  const read=f.db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?");
+  assert.deepEqual(read.get(QUOTE_TEST_KEY),prior);
+  assert.equal(read.get(PLATER_QUOTE_TEST_KEY).state,wrongListing?"uncertain":"verified");
+  f.db.close();
+}
+console.log("PASS: isolated 109 Plater claim validates exact listing, dates and guest count, and blocks duplicates");

@@ -1,7 +1,7 @@
 // Isolated test quote authorization. No default network transport or CLI.
 import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
+import {TEST_BOOKING,PLATER_TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
 
 // Fixed for the entire approved test, not a per-run or per-commit key.
 // Never delete or reset after an uncertain request.
@@ -149,6 +149,13 @@ function exactRow(row,runId,commitSha,testKey){
 
 export function createIsolatedQuoteStore(options){
   return openQuoteStore(options,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,[]);
+}
+
+export const PLATER_QUOTE_TEST_KEY="quote-109-plater-20270118-20270120-6-v1";
+
+export async function runClaimedPlaterQuote({account,token,transport,...input}={}){
+  const store=await openQuoteStore({account,token,transport},PLATER_QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,[]);
+  return runClaimedControlledQuote({...input,store,transport,booking:PLATER_TEST_BOOKING});
 }
 
 function auditIdentity(key,quote){
@@ -353,7 +360,7 @@ async function openQuoteStore({account,token,transport}={},testKey,claimSql,clai
 // Claim before authentication: even an ambiguous claim or auth failure blocks a retry.
 // Never release the key, including after timeout, crash or failed audit.
 export async function runClaimedControlledQuote({
-  store,runId,commitSha,authenticate,transport,now=Date.now
+  store,runId,commitSha,authenticate,transport,now=Date.now,booking=TEST_BOOKING
 }={}){
   validRun(runId,commitSha);
   if(typeof store?.claim!=="function"||typeof store?.verified!=="function"||
@@ -368,7 +375,7 @@ export async function runClaimedControlledQuote({
     const auth=await authenticate();
     if(auth?.ok!==true||typeof auth.accessToken!=="string"||!auth.accessToken.trim())
       throw Error("quote_authentication_failed");
-    quote=await createControlledQuote({token:auth.accessToken,transport,now});
+    quote=await createControlledQuote({token:auth.accessToken,transport,now,booking});
   }catch{
     try{await store.uncertain(runId,commitSha);}catch{/* permanent claim remains */}
     throw Error("quote_attempt_uncertain_do_not_retry");

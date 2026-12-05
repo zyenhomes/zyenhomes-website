@@ -8,9 +8,11 @@ export const TEST_BOOKING=Object.freeze({
   guests:6
 });
 
-export function validateControlledQuote(raw,now=Date.now()){
+export const PLATER_TEST_BOOKING=Object.freeze({...TEST_BOOKING,listingId:"69140412df75040043bc8c0d"});
+
+export function validateControlledQuote(raw,now=Date.now(),expected=TEST_BOOKING){
+  if(expected!==TEST_BOOKING&&expected!==PLATER_TEST_BOOKING)throw Error("unsupported_quote_booking");
   const quote=raw?.results??raw;
-  const expected=TEST_BOOKING;
 
   if(!quote||
      !/^[a-f0-9]{24}$/i.test(quote._id??"")||
@@ -64,13 +66,13 @@ export function validateControlledQuote(raw,now=Date.now()){
   });
 }
 export async function createControlledQuote({
-  token,transport,now=Date.now
+  token,transport,now=Date.now,booking=TEST_BOOKING
 }={}){
   if(typeof token!=="string"||!token.trim()||
      typeof transport!=="function")
     throw Error("missing_quote_transport");
 
-  const booking=TEST_BOOKING;
+  if(booking!==TEST_BOOKING&&booking!==PLATER_TEST_BOOKING)throw Error("unsupported_quote_booking");
 
   const response=await transport(
     "https://open-api.guesty.com/v1/quotes?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false",
@@ -99,5 +101,5 @@ export async function createControlledQuote({
   if(!response?.ok)
     throw Error("quote_request_failed");
 
-  return validateControlledQuote(await response.json(),now());
+  return validateControlledQuote(await response.json(),now(),booking);
 }
