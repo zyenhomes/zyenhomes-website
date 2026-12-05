@@ -1,14 +1,15 @@
 // Isolated-only booking record preparation. No implicit network or CLI.
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
+import {TEST_BOOKING,PLATER_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
+import {PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
 export const FRESH_BOOKING_QUOTE_TEST_KEY=POST_RUN_130_QUOTE_TEST_KEY;
 export {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 export const CONTROLLED_REQUEST_ID="controlled-149-20270118-20270120-v1";
 export const PROPERTY_ID="149-tyrolean";
+export const PLATER_REQUEST_ID="controlled-109-20270118-20270120-v1";
 export const LINK_FRESH_QUOTE_SQL=`
 UPDATE booking_requests
 SET guesty_quote_id=?,quote_total_cents=?
@@ -56,7 +57,7 @@ INSERT INTO booking_requests
 SELECT ?,?,?,?,?,?,?,?,?,total_cents,currency,'received','pending',0,quote_id
 FROM controlled_quote_attempts
 WHERE test_key=? AND state='verified' AND quote_id=? AND quote_expires_at=?
-  AND rate_plan_id=? AND currency='CAD' AND total_cents=?
+  AND rate_plan_id=? AND currency='CAD' AND total_cents=? AND run_id=? AND commit_sha=?
   AND julianday(quote_expires_at)>julianday('now')
   AND NOT EXISTS (SELECT 1 FROM booking_requests WHERE guesty_quote_id=? OR request_id=?)
 RETURNING request_id,guesty_quote_id,quote_total_cents
@@ -108,14 +109,14 @@ export async function openControlledBookingStore({account,token,transport}={}){
     if(!required.every(name=>r.results.some(x=>x.name===name)))
       throw Error("controlled_booking_schema_missing");
   }
-  async function preflight(){
+  async function preflight(testKey=QUOTE_TEST_KEY,requestId=CONTROLLED_REQUEST_ID){
     await columns("booking_requests",REQUIRED_BOOKING_COLUMNS);
     await columns("controlled_quote_attempts",REQUIRED_QUOTE_COLUMNS);
     const pk=await query("SELECT name, pk FROM pragma_table_info('controlled_quote_attempts') WHERE pk>0");
     if(pk.results.length!==1||pk.results[0].name!=="test_key"||pk.results[0].pk!==1)
       throw Error("quote_claim_primary_key_missing");
-    const q=await query("SELECT COUNT(*) AS n FROM controlled_quote_attempts WHERE test_key=?",[QUOTE_TEST_KEY]);
-    const b=await query("SELECT COUNT(*) AS n FROM booking_requests WHERE request_id=?",[CONTROLLED_REQUEST_ID]);
+    const q=await query("SELECT COUNT(*) AS n FROM controlled_quote_attempts WHERE test_key=?",[testKey]);
+    const b=await query("SELECT COUNT(*) AS n FROM booking_requests WHERE request_id=?",[requestId]);
     if(![q,b].every(x=>x.results.length===1&&Number.isSafeInteger(x.results[0].n)&&x.results[0].n>=0))
       throw Error("controlled_booking_count_unverified");
     return {quoteAttempts:q.results[0].n,bookingRecords:b.results[0].n};
@@ -141,6 +142,45 @@ export async function openControlledBookingStore({account,token,transport}={}){
       throw Error("controlled_record_mismatch");
     return Object.freeze({quoteId:a.quote_id,ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,
       currency:"CAD",totalCents:a.total_cents});
+  }
+  async function prepareRecord({approvedQuoteId,guest,expected,now=Date.now()}={},
+    {requestId=CONTROLLED_REQUEST_ID,propertyId=PROPERTY_ID,booking=TEST_BOOKING,testKey=QUOTE_TEST_KEY}={}){
+    if(typeof approvedQuoteId!=="string"||!/^[a-f0-9]{24}$/i.test(approvedQuoteId))
+      throw Error("explicit_quote_id_required");
+    if(!Number.isFinite(now))throw Error("invalid_clock");
+    const g=contact(guest,approvedQuoteId);
+    const status=await preflight(testKey,requestId);
+    if(status.quoteAttempts!==1||status.bookingRecords!==0)
+      throw Error("record_preflight_not_ready");
+    const qr=await query(READ_QUOTE_SQL,[testKey]);
+    if(qr.results.length!==1)throw Error("verified_unexpired_quote_required");
+    const a=validateAudit(qr.results[0],now,testKey);
+    if(a.quote_id!==approvedQuoteId)throw Error("approved_quote_mismatch");
+    if(expected!==undefined)assertApprovedAudit(a,expected,now);
+    const args=[requestId,propertyId,g.name,g.email,g.phone,
+      booking.checkIn,booking.checkOut,String(booking.guests),
+      "Controlled integration test - do not confirm or collect payment.",
+      testKey,a.quote_id,a.quote_expires_at,a.rate_plan_id,String(a.total_cents),a.run_id,a.commit_sha,
+      a.quote_id,requestId];
+    const r=await query(INSERT_RECORD_SQL,args);
+    if(r.meta.changes!==1||r.results.length!==1||
+       r.results[0].request_id!==requestId||
+       r.results[0].guesty_quote_id!==a.quote_id||
+       r.results[0].quote_total_cents!==a.total_cents)
+      throw Error("record_insert_unverified_do_not_retry");
+    const check=await query(READ_RECORD_SQL,[requestId]);
+    const row=check.results.length===1?check.results[0]:null;
+    const expectedRecord={request_id:requestId,property_id:propertyId,
+      guest_name:g.name,guest_email:g.email,guest_phone:g.phone,
+      check_in:booking.checkIn,check_out:booking.checkOut,guests:booking.guests,
+      message:"Controlled integration test - do not confirm or collect payment.",
+      quote_total_cents:a.total_cents,quote_currency:"CAD",request_status:"received",
+      guesty_sync_status:"pending",guesty_reference:null,marketing_consent:0,
+      guesty_quote_id:a.quote_id,guesty_sync_claim_token:null,guesty_sync_attempt_count:0};
+    if(!row||!Object.entries(expectedRecord).every(([k,v])=>row[k]===v))
+      throw Error("record_readback_unverified_do_not_retry");
+    return Object.freeze({requestId:requestId,quoteId:a.quote_id,
+      ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:"CAD",totalCents:a.total_cents});
   }
   return Object.freeze({
     preflight,
@@ -186,43 +226,12 @@ export async function openControlledBookingStore({account,token,transport}={}){
       assertApprovedAudit(a,expected,now);
       return Object.freeze({quoteId:a.quote_id,ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:a.currency,totalCents:a.total_cents});
     },
-    async prepareRecord({approvedQuoteId,guest,expected,now=Date.now()}={}){
-      if(typeof approvedQuoteId!=="string"||!/^[a-f0-9]{24}$/i.test(approvedQuoteId))
-        throw Error("explicit_quote_id_required");
-      if(!Number.isFinite(now))throw Error("invalid_clock");
-      const g=contact(guest,approvedQuoteId);
-      const status=await preflight();
-      if(status.quoteAttempts!==1||status.bookingRecords!==0)
-        throw Error("record_preflight_not_ready");
-      const qr=await query(READ_QUOTE_SQL,[QUOTE_TEST_KEY]);
-      if(qr.results.length!==1)throw Error("verified_unexpired_quote_required");
-      const a=validateAudit(qr.results[0],now);
-      if(a.quote_id!==approvedQuoteId)throw Error("approved_quote_mismatch");
-      if(expected!==undefined)assertApprovedAudit(a,expected,now);
-      const args=[CONTROLLED_REQUEST_ID,PROPERTY_ID,g.name,g.email,g.phone,
-        TEST_BOOKING.checkIn,TEST_BOOKING.checkOut,String(TEST_BOOKING.guests),
-        "Controlled integration test - do not confirm or collect payment.",
-        QUOTE_TEST_KEY,a.quote_id,a.quote_expires_at,a.rate_plan_id,String(a.total_cents),
-        a.quote_id,CONTROLLED_REQUEST_ID];
-      const r=await query(INSERT_RECORD_SQL,args);
-      if(r.meta.changes!==1||r.results.length!==1||
-         r.results[0].request_id!==CONTROLLED_REQUEST_ID||
-         r.results[0].guesty_quote_id!==a.quote_id||
-         r.results[0].quote_total_cents!==a.total_cents)
-        throw Error("record_insert_unverified_do_not_retry");
-      const check=await query(READ_RECORD_SQL,[CONTROLLED_REQUEST_ID]);
-      const row=check.results.length===1?check.results[0]:null;
-      const expectedRecord={request_id:CONTROLLED_REQUEST_ID,property_id:PROPERTY_ID,
-        guest_name:g.name,guest_email:g.email,guest_phone:g.phone,
-        check_in:TEST_BOOKING.checkIn,check_out:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,
-        message:"Controlled integration test - do not confirm or collect payment.",
-        quote_total_cents:a.total_cents,quote_currency:"CAD",request_status:"received",
-        guesty_sync_status:"pending",guesty_reference:null,marketing_consent:0,
-        guesty_quote_id:a.quote_id,guesty_sync_claim_token:null,guesty_sync_attempt_count:0};
-      if(!row||!Object.entries(expectedRecord).every(([k,v])=>row[k]===v))
-        throw Error("record_readback_unverified_do_not_retry");
-      return Object.freeze({requestId:CONTROLLED_REQUEST_ID,quoteId:a.quote_id,
-        ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:"CAD",totalCents:a.total_cents});
+    prepareRecord:input=>prepareRecord(input),
+    preparePlaterRecord:({approvedQuoteId,guest}={})=>{
+      if(approvedQuoteId!==APPROVED_PLATER_QUOTE.quoteId)throw Error("approved_quote_mismatch");
+      return prepareRecord({approvedQuoteId,guest,expected:APPROVED_PLATER_QUOTE},{
+        requestId:PLATER_REQUEST_ID,propertyId:"109-plater",booking:PLATER_TEST_BOOKING,testKey:PLATER_QUOTE_TEST_KEY
+      });
     }
   });
 }

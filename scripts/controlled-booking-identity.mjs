@@ -47,3 +47,9 @@ export function assertApprovedAudit(a,expected,now=Date.now()){
   throw Error("approved_quote_audit_mismatch");
  return true;
 }
+
+export const APPROVED_PLATER_QUOTE=Object.freeze({
+  quoteId:"6b142172a04439a5a93b681b",expiresAt:"2026-12-06T14:36:35.139Z",
+  sourceRun:"47530943208",sourceCommit:"4f8a96dab743ecc230d60dee0aab80c2f731907f",
+  ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:308880
+});
