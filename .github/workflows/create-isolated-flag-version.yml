@@ -1037,6 +1037,57 @@ jobs:
           console.log("PASS: isolated pending booking record verified");
           console.log(JSON.stringify(record));
           JS
+  verify_plater_prepared_inquiry:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('VERIFY_PLATER_PREPARED_INQUIRY {0} 6b142172a04439a5a93b681b', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline booking record tests
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Verify pending 109 Plater booking and empty inquiry audit (read only)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_PLATER_QUOTE} from "./scripts/controlled-booking-identity.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||!/^[a-f0-9]{40}$/.test(head)||process.env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
+             process.env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||process.env.GITHUB_RUN_ATTEMPT!=="1"||
+             process.env.APPROVAL!=="VERIFY_PLATER_PREPARED_INQUIRY "+head+" "+APPROVED_PLATER_QUOTE.quoteId)
+            throw Error("plater_preflight_approval_required");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const record=await store.verifyPlaterPreparedInquiry({guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
+          console.log("PASS: isolated pending 109 Plater booking and zero inquiry attempts verified");
+          console.log(JSON.stringify(record));
+          JS
   link_fresh_controlled_quote:
     # Disabled pending explicit approval for the isolated booking update.
     if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'LINK_ONE_FRESH_CONTROLLED_QUOTE ') }}

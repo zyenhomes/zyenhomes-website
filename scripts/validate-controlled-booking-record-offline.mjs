@@ -175,6 +175,18 @@ console.log("PASS: one atomic fresh-quote link preserves booking state and prior
     const row=read.get(PLATER_REQUEST_ID);
     assert.deepEqual([row.property_id,row.check_in,row.check_out,row.guests,row.guesty_quote_id,row.quote_total_cents,row.guesty_sync_status,row.guesty_sync_attempt_count],
       ["109-plater","2027-01-18","2027-01-20",6,q.quoteId,q.totalCents,"pending",0]);
+    const writes=f.writes();
+    const verified=await store.verifyPlaterPreparedInquiry(options);
+    assert.deepEqual([verified.requestId,verified.quoteId,verified.syncStatus,verified.attemptCount,verified.auditRows],
+      [PLATER_REQUEST_ID,q.quoteId,"pending",0,0]);
+    await assert.rejects(()=>store.verifyPlaterPreparedInquiry({...options,now:Date.parse(q.expiresAt)}),
+      /verified_unexpired_quote_required/);
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_attempt_count=1 WHERE request_id=?").run(PLATER_REQUEST_ID);
+    await assert.rejects(()=>store.verifyPlaterPreparedInquiry(options),/controlled_record_mismatch/);
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_attempt_count=0 WHERE request_id=?").run(PLATER_REQUEST_ID);
+    f.db.prepare("INSERT INTO guesty_inquiry_sync_attempts (attempt_id,request_id,claim_token) VALUES (?,?,?)").run("test-attempt",PLATER_REQUEST_ID,"test-claim");
+    await assert.rejects(()=>store.verifyPlaterPreparedInquiry(options),/plater_inquiry_audit_not_empty/);
+    assert.equal(f.writes(),writes);
     assert.deepEqual(read.get(CONTROLLED_REQUEST_ID),prior);
   }finally{
     Date.now=originalClock;
