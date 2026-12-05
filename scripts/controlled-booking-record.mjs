@@ -57,11 +57,15 @@ INSERT INTO booking_requests
 SELECT ?,?,?,?,?,?,?,?,?,total_cents,currency,'received','pending',0,quote_id
 FROM controlled_quote_attempts
 WHERE test_key=? AND state='verified' AND quote_id=? AND quote_expires_at=?
-  AND rate_plan_id=? AND currency='CAD' AND total_cents=? AND run_id=? AND commit_sha=?
+  AND rate_plan_id=? AND currency='CAD' AND total_cents=?
   AND julianday(quote_expires_at)>julianday('now')
   AND NOT EXISTS (SELECT 1 FROM booking_requests WHERE guesty_quote_id=? OR request_id=?)
 RETURNING request_id,guesty_quote_id,quote_total_cents
 `.trim();
+
+export const INSERT_PLATER_RECORD_SQL=INSERT_RECORD_SQL.replace(
+  "AND julianday", "AND run_id=? AND commit_sha=? AND julianday"
+);
 
 function validateAudit(a,now,testKey=QUOTE_TEST_KEY){
   if(a?.test_key!==testKey||a.state!=="verified"||
@@ -160,9 +164,10 @@ export async function openControlledBookingStore({account,token,transport}={}){
     const args=[requestId,propertyId,g.name,g.email,g.phone,
       booking.checkIn,booking.checkOut,String(booking.guests),
       "Controlled integration test - do not confirm or collect payment.",
-      testKey,a.quote_id,a.quote_expires_at,a.rate_plan_id,String(a.total_cents),a.run_id,a.commit_sha,
+      testKey,a.quote_id,a.quote_expires_at,a.rate_plan_id,String(a.total_cents),
+      ...(testKey===PLATER_QUOTE_TEST_KEY?[a.run_id,a.commit_sha]:[]),
       a.quote_id,requestId];
-    const r=await query(INSERT_RECORD_SQL,args);
+    const r=await query(testKey===PLATER_QUOTE_TEST_KEY?INSERT_PLATER_RECORD_SQL:INSERT_RECORD_SQL,args);
     if(r.meta.changes!==1||r.results.length!==1||
        r.results[0].request_id!==requestId||
        r.results[0].guesty_quote_id!==a.quote_id||

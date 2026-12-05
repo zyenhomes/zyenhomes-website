@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,POST_RUN_114_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {PLATER_REQUEST_ID,CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,LINK_FRESH_QUOTE_SQL,VERIFIED_FRESH_QUOTE,openControlledBookingStore} from "./controlled-booking-record.mjs";
+import {PLATER_REQUEST_ID,CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,INSERT_PLATER_RECORD_SQL,LINK_FRESH_QUOTE_SQL,VERIFIED_FRESH_QUOTE,openControlledBookingStore} from "./controlled-booking-record.mjs";
 const account="a".repeat(32),root="https://api.cloudflare.com/client/v4/accounts/"+account+"/d1/database/"+DB;
 const quoteId="1234567890abcdef12345678";
 const input={approvedQuoteId:quoteId,guest:{email:"test@example.invalid",phone:"+14165550100"}};
@@ -23,11 +23,11 @@ function fixture(sqliteNow){
     }
     assert.equal(url,root+"/query");assert.equal(opts.method,"POST");
     const {sql,params}=JSON.parse(opts.body);
-    if(sql===INSERT_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL)writes++;
+    if(sql===INSERT_RECORD_SQL||sql===INSERT_PLATER_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL)writes++;
     else assert.ok(sql.startsWith("SELECT "));
     const statement=sqliteNow===undefined?sql:sql.replaceAll("julianday('now')","julianday("+sqliteNow+")");
     const results=db.prepare(statement).all(...params);
-    const changes=sql===INSERT_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL?db.prepare("SELECT changes() AS n").get().n:0;
+    const changes=sql===INSERT_RECORD_SQL||sql===INSERT_PLATER_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL?db.prepare("SELECT changes() AS n").get().n:0;
     return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
   }};
   function seed({state="verified",expiry=new Date(Date.now()+600000).toISOString(),id=quoteId}={}){
