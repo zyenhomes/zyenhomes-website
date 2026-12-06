@@ -229,6 +229,23 @@ export async function openControlledBookingStore({account,token,transport}={}){
         }))
       });
   }
+  async function inspectPlaterClaimGuard(){
+      const rows=await query(`
+        SELECT prior.guesty_sync_claim_token IS NOT NULL AS priorClaimPresent,
+               prior.guesty_quote_id=next.guesty_quote_id AS sameQuote,
+               prior.property_id=next.property_id AND prior.check_in=next.check_in AND prior.check_out=next.check_out AS sameStay,
+               lower(trim(prior.guest_email))=lower(trim(next.guest_email)) AS sameContact
+        FROM booking_requests AS prior CROSS JOIN booking_requests AS next
+        WHERE prior.request_id=? AND prior.guesty_quote_id=? AND next.request_id=? AND next.guesty_quote_id=?
+      `.trim(),[PLATER_REQUEST_ID,APPROVED_PLATER_QUOTE.quoteId,FRESH_PLATER_REQUEST_ID,APPROVED_FRESH_PLATER_QUOTE.quoteId]);
+      const row=rows.results[0];
+      const fields=["priorClaimPresent","sameQuote","sameStay","sameContact"];
+      if(rows.results.length!==1||!fields.every(field=>row[field]===0||row[field]===1))
+        throw Error("plater_claim_guard_unverified");
+      const [priorClaimPresent,sameQuote,sameStay,sameContact]=fields.map(field=>row[field]===1);
+      return {priorClaimPresent,sameQuote,sameStay,sameContact,
+        blockedByOriginalClaim:priorClaimPresent&&(sameQuote||(sameStay&&sameContact))};
+  }
   return Object.freeze({
     preflight,
     readPreparedRecord,
@@ -236,7 +253,12 @@ export async function openControlledBookingStore({account,token,transport}={}){
       return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},FRESH_BOOKING_QUOTE_TEST_KEY);
     },
     verifyPlaterPreparedInquiry:input=>verifyPlaterPreparedInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID,PLATER_QUOTE_TEST_KEY),
-    verifyFreshPlaterPreparedInquiry:input=>verifyPlaterPreparedInquiry(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID,FRESH_PLATER_QUOTE_TEST_KEY),
+    async verifyFreshPlaterPreparedInquiry(input){
+      const record=await verifyPlaterPreparedInquiry(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID,FRESH_PLATER_QUOTE_TEST_KEY);
+      if((await inspectPlaterClaimGuard()).blockedByOriginalClaim)
+        throw Error("fresh_inquiry_duplicate_claim_blocked");
+      return record;
+    },
     async linkFreshQuote({guest,expected=VERIFIED_FRESH_QUOTE}={}){
       const contactInfo=contact(guest,expected.quoteId);
       const status=await preflight();
@@ -267,23 +289,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
       return Object.freeze({syncStatus:r.guesty_sync_status,attemptCount:r.guesty_sync_attempt_count,audit:rows.results.map(a=>({attemptId:a.attempt_id,outcome:a.outcome,reference:a.guesty_reference}))});
     },
     reconcilePlaterInquiry:input=>reconcilePlaterInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID),
-    async inspectPlaterClaimGuard(){
-      const rows=await query(`
-        SELECT prior.guesty_sync_claim_token IS NOT NULL AS priorClaimPresent,
-               prior.guesty_quote_id=next.guesty_quote_id AS sameQuote,
-               prior.property_id=next.property_id AND prior.check_in=next.check_in AND prior.check_out=next.check_out AS sameStay,
-               lower(trim(prior.guest_email))=lower(trim(next.guest_email)) AS sameContact
-        FROM booking_requests AS prior CROSS JOIN booking_requests AS next
-        WHERE prior.request_id=? AND prior.guesty_quote_id=? AND next.request_id=? AND next.guesty_quote_id=?
-      `.trim(),[PLATER_REQUEST_ID,APPROVED_PLATER_QUOTE.quoteId,FRESH_PLATER_REQUEST_ID,APPROVED_FRESH_PLATER_QUOTE.quoteId]);
-      const row=rows.results[0];
-      const fields=["priorClaimPresent","sameQuote","sameStay","sameContact"];
-      if(rows.results.length!==1||!fields.every(field=>row[field]===0||row[field]===1))
-        throw Error("plater_claim_guard_unverified");
-      const [priorClaimPresent,sameQuote,sameStay,sameContact]=fields.map(field=>row[field]===1);
-      return {priorClaimPresent,sameQuote,sameStay,sameContact,
-        blockedByOriginalClaim:priorClaimPresent&&(sameQuote||(sameStay&&sameContact))};
-    },
+    inspectPlaterClaimGuard,
     reconcileFreshPlaterInquiry:input=>reconcilePlaterInquiry(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID),
     async inspectApprovedQuote({expected,now=Date.now()}={}){
       const status=await preflight();

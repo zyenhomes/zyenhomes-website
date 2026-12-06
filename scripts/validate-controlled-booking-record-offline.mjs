@@ -250,7 +250,9 @@ console.log("PASS: one 109 Plater insert requires exact quote audit and preserve
     assert.deepEqual(await store.inspectPlaterClaimGuard(),{
       priorClaimPresent:false,sameQuote:false,sameStay:true,sameContact:true,blockedByOriginalClaim:false
     });
+    assert.equal((await store.verifyFreshPlaterPreparedInquiry({guest:input.guest})).attemptCount,0);
     f.db.prepare("UPDATE booking_requests SET guesty_sync_claim_token=? WHERE request_id=?").run("fixture-claim",PLATER_REQUEST_ID);
+    await assert.rejects(()=>store.verifyFreshPlaterPreparedInquiry({guest:input.guest}),/fresh_inquiry_duplicate_claim_blocked/);
     assert.deepEqual(await store.inspectPlaterClaimGuard(),{
       priorClaimPresent:true,sameQuote:false,sameStay:true,sameContact:true,blockedByOriginalClaim:true
     });
