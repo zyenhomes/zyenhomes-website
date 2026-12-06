@@ -246,6 +246,17 @@ console.log("PASS: one 109 Plater insert requires exact quote audit and preserve
       requestId:FRESH_PLATER_REQUEST_ID,quoteId:q.quoteId,ratePlanId:q.ratePlanId,expiresAt:q.expiresAt,
       currency:"CAD",totalCents:q.totalCents,syncStatus:"pending",attemptCount:0,auditRows:0
     });
+    const writes=f.writes();
+    const unchanged={requestId:FRESH_PLATER_REQUEST_ID,quoteId:q.quoteId,syncStatus:"pending",attemptCount:0,auditRows:0,audit:[]};
+    assert.deepEqual(await store.reconcileFreshPlaterInquiry({runId:"47681955685"}),unchanged);
+    addAudit.run("attempt-47681955685",FRESH_PLATER_REQUEST_ID,"fresh-test-claim");
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_status='processing',guesty_sync_attempt_count=1 WHERE request_id=?")
+      .run(FRESH_PLATER_REQUEST_ID);
+    assert.deepEqual(await store.reconcileFreshPlaterInquiry({runId:"47681955685"}),{
+      ...unchanged,syncStatus:"processing",attemptCount:1,auditRows:1,
+      audit:[{matchesRun:true,outcome:"processing",guestyReferenceRecorded:false,completed:false}]
+    });
+    assert.equal(f.writes(),writes);
     assert.deepEqual(read.get(PLATER_REQUEST_ID),before);
     assert.deepEqual(f.db.prepare("SELECT * FROM guesty_inquiry_sync_attempts WHERE request_id=?").all(PLATER_REQUEST_ID),priorAudit);
   }finally{
