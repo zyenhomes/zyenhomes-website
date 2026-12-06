@@ -247,6 +247,14 @@ console.log("PASS: one 109 Plater insert requires exact quote audit and preserve
       currency:"CAD",totalCents:q.totalCents,syncStatus:"pending",attemptCount:0,auditRows:0
     });
     const writes=f.writes();
+    assert.deepEqual(await store.inspectPlaterClaimGuard(),{
+      priorClaimPresent:false,sameQuote:false,sameStay:true,sameContact:true,blockedByOriginalClaim:false
+    });
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_claim_token=? WHERE request_id=?").run("fixture-claim",PLATER_REQUEST_ID);
+    assert.deepEqual(await store.inspectPlaterClaimGuard(),{
+      priorClaimPresent:true,sameQuote:false,sameStay:true,sameContact:true,blockedByOriginalClaim:true
+    });
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_claim_token=NULL WHERE request_id=?").run(PLATER_REQUEST_ID);
     const unchanged={requestId:FRESH_PLATER_REQUEST_ID,quoteId:q.quoteId,syncStatus:"pending",attemptCount:0,auditRows:0,audit:[]};
     assert.deepEqual(await store.reconcileFreshPlaterInquiry({runId:"47681955685"}),unchanged);
     addAudit.run("attempt-47681955685",FRESH_PLATER_REQUEST_ID,"fresh-test-claim");
