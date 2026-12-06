@@ -767,7 +767,7 @@ jobs:
           JS
   create_plater_controlled_quote:
     # Disabled pending explicit approval for one fresh 109 Plater quote after run #140.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_PLATER_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_PLATER_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
