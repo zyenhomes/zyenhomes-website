@@ -29,3 +29,9 @@ export const INQUIRY_OUTCOME_REASONS=Object.freeze([
  "submission_http_rejected","submission_response_unverified",
  "reservation_read_failed","reservation_identity_unverified","outcome_write_unverified"
 ]);
+
+// Fixed diagnostic labels shared by the Worker response and runner log filter.
+export const INQUIRY_FAILURE_STAGES=Object.freeze([
+ "environment","record_read","provenance","quote_read","quote_validation","payload","auth",
+ "claim","submission_preflight","submission_window","submission","reservation_read","outcome_audit"
+]);

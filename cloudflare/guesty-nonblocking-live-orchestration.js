@@ -18,7 +18,8 @@ export function runControlledOrchestration(input={}){
 }
 // Dependency-injected testable core; production route retains hard gate.
 export async function runOrchestration({env,db,readQuote,readReservation,getToken,transport,send,clock=Date.now,controlled=false}={}){
- const stop=reason=>({state:"blocked",reason,retryAutomatically:false});
+ let stage="environment";
+ const stop=reason=>({state:"blocked",reason,failureStage:stage,retryAutomatically:false});
  if(typeof send!=="function")return stop("missing_sender");
  let a;try{a=JSON.parse(env.GUESTY_ISOLATED_APPROVAL_JSON)}catch{return stop("invalid_approval")}
  if(!a?.requestId||!a.attemptId||!a.claimToken||!a.quoteId||!(Date.parse(a.expiresAt)>clock()))return stop("approval_invalid");
@@ -33,7 +34,7 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
     expiresAt<=issuedAt||
     expiresAt-issuedAt>300000)
    return stop("approval_window_invalid");
- let record,prepared,token,quoteExpiry,listing,quote,stage="environment";
+ let record,prepared,token,quoteExpiry,listing,quote;
  try{
  if(controlled){assertControlledEnvironment(env);assertControlledApproval(a,clock());assertControlledCutoff(env,a,clock());}
  stage="record_read";
@@ -59,9 +60,11 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
  if(typeof token!=="string"||!token.trim()||typeof transport!=="function")return stop("transport_unavailable");
  if(!(Date.parse(a.expiresAt)>clock()))return stop("approval_expired");
  }catch(e){return stop(controlled&&stage==="quote_read"&&QUOTE_FAILURES.includes(e?.message)?e.message:controlled?"preflight_"+stage:"preflight_failed")}
+ stage="claim";
  const claim=await executeInquiryClaimWithAudit({db,ids:{requestId:a.requestId,attemptId:a.attemptId,claimToken:a.claimToken},authorization:{approvedForDatabaseClaim:true,approvedRequestId:a.requestId,approvedAttemptId:a.attemptId}});
  if(!claim.claimed)return stop(claim.reason);
  let result;
+ stage="submission_preflight";
  try{
  if(controlled){
    assertControlledEnvironment(env);
@@ -74,12 +77,17 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
  }catch{result={state:"uncertain",reference:null,reason:"submission_preflight_failed"};}
  if(!result){
   try{
-   result=clock()>=Math.min(Date.parse(a.expiresAt),quoteExpiry)
-    ?{state:"manual_review",reference:null,reason:"submission_window_elapsed"}
-    :await send({env,body:prepared.body,token,transport,expectedUnitTypeId:listing});
+   stage="submission_window";
+   if(clock()>=Math.min(Date.parse(a.expiresAt),quoteExpiry)){
+    result={state:"manual_review",reference:null,reason:"submission_window_elapsed"};
+   }else{
+    stage="submission";
+    result=await send({env,body:prepared.body,token,transport,expectedUnitTypeId:listing});
+   }
   }catch{result={state:"uncertain",reference:null,reason:"submission_execution_failed"};}
  }
  if(result?.state==="needs_verification"){
+ stage="reservation_read";
  try{
  const r=await readReservation(result.reference);
  const stay = Array.isArray(r?.stay) && r.stay.length === 1
@@ -101,5 +109,6 @@ const matched =
  }catch{result={...result,state:"manual_review",reconciled:false,reason:"reservation_read_failed"};}
  }
  const audit=await recordNonblockingOutcome({db,requestId:a.requestId,attemptId:a.attemptId,claimToken:a.claimToken,result});
- return {state:audit.recorded?audit.outcome:"manual_review",auditRecorded:audit.recorded,reason:audit.recorded?audit.reason:"outcome_write_unverified",reconciled:result?.reconciled===true,retryAutomatically:false};
+ const failureStage=result?.reconciled===true ? (audit.recorded ? undefined : "outcome_audit") : stage;
+ return {failureStage,state:audit.recorded?audit.outcome:"manual_review",auditRecorded:audit.recorded,reason:audit.recorded?audit.reason:"outcome_write_unverified",reconciled:result?.reconciled===true,retryAutomatically:false};
 }

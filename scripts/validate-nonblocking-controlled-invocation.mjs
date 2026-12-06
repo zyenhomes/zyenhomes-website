@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {buildControlledApproval,invokeControlledInquiry,verifyControlledDeployment,ISOLATED_INQUIRY_URL,RECOVERY_VERSION} from "./controlled-inquiry-invocation.mjs";
+import {buildControlledApproval,invokeControlledInquiry,safeControlledInvocationFailure,verifyControlledDeployment,ISOLATED_INQUIRY_URL,RECOVERY_VERSION} from "./controlled-inquiry-invocation.mjs";
 import {parseControlledApprovalRequest} from "../cloudflare/guesty-nonblocking-controlled-request.js";
 import {DISABLED_FLAGS} from "../cloudflare/guesty-nonblocking-controlled-guard.js";
 import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
@@ -91,3 +91,17 @@ console.log("PASS: existing quote-specific authorization, disabled candidates re
 
 await assert.rejects(()=>invokeControlledInquiry({approval:a,token,deadline,now:()=>now,transport:async()=>({status:401,json:async()=>({code:"NOT_AUTHORIZED",secret:"never_log"})})}),/do_not_retry:401:NOT_AUTHORIZED/);
 await assert.rejects(()=>invokeControlledInquiry({approval:a,token,deadline,now:()=>now,transport:async()=>({status:403,json:async()=>({reason:"secret-value"})})}),/do_not_retry:403:unclassified/);
+
+for(const [failureStage,suffix] of [["submission_window",":submission_window"],["private diagnostic",""]]){
+ const message="controlled_invocation_not_reconciled_do_not_retry:202:submission_window_elapsed"+suffix;
+ assert.equal(safeControlledInvocationFailure(message),message);
+ let invocations=0;
+ await assert.rejects(()=>invokeControlledInquiry({approval:a,token,deadline,now:()=>now,transport:async()=>{
+  invocations++;
+  return {status:202,json:async()=>({state:"manual_review",auditRecorded:true,reconciled:false,
+   reason:"submission_window_elapsed",failureStage,retryAutomatically:false})};
+ }}),{message});
+ assert.equal(invocations,1);
+}
+console.log("PASS: allowlisted Worker failure stages survive runner reporting without retry");
+assert.equal(safeControlledInvocationFailure("controlled_invocation_not_reconciled_do_not_retry:202:submission_window_elapsed:private diagnostic"),undefined);

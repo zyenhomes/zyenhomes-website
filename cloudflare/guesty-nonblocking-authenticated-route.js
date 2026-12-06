@@ -1,3 +1,4 @@
+import {INQUIRY_FAILURE_STAGES} from "./guesty-nonblocking-contract.js";
 import {parseHandoff} from "./guesty-v2-ephemeral-auth.js";
 // No live execution in this revision. Authentication is server-side only.
 import {runIsolatedLiveCandidate} from "./guesty-nonblocking-live-orchestration.js";
@@ -29,5 +30,6 @@ export async function handleAuthenticatedInquiryTest(request,env,{entryEnabled=f
  const runtime=createIsolatedRuntime(invocationEnv,restrictControlledTransport({env:invocationEnv,approval,transport:(url,options)=>fetch(url,options),handoff}),{handoff});
  if(!runtime)return reply("ISOLATED_RUNTIME_DISABLED",403);
  const result=await runIsolatedLiveCandidate({env:invocationEnv,...runtime});
- return Response.json({success:false,state:result.state,auditRecorded:result.auditRecorded===true,reconciled:result.reconciled===true,reason:result.reason??null,retryAutomatically:false},{status:result.state==="blocked"?403:202,headers:{"Cache-Control":"no-store"}});
+ const failureStage=INQUIRY_FAILURE_STAGES.includes(result.failureStage)?result.failureStage:null;
+ return Response.json({success:false,failureStage,state:result.state,auditRecorded:result.auditRecorded===true,reconciled:result.reconciled===true,reason:result.reason??null,retryAutomatically:false},{status:result.state==="blocked"?403:202,headers:{"Cache-Control":"no-store"}});
 }

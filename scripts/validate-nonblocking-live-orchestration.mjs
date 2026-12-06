@@ -12,10 +12,31 @@ function fixture(){
  return {input,quote,reasons,counts:()=>({sends,audits}),advance:n=>{now=n}};
 }
 let f=fixture();assert.equal((await run(f.input)).state,"manual_review");assert.equal((await run(f.input)).state,"blocked");assert.deepEqual(f.counts(),{sends:1,audits:["manual_review"]});
+// A successful quote GET can be followed by a stop before the inquiry POST.
+f=fixture();
+const guestyMethods=[];
+const mockGuestyTransport=async (_url,{method})=>{
+ guestyMethods.push(method);
+ if(method==="GET")return {status:200,json:async()=>({...f.quote,unitTypeId:"different-listing"})};
+ throw Error("Unexpected inquiry POST");
+};
+f.input.readQuote=async()=> (await mockGuestyTransport("https://guesty.invalid/quote",{method:"GET"})).json();
+f.input.transport=mockGuestyTransport;
+const stoppedAfterQuote=await run(f.input);
+assert.equal(stoppedAfterQuote.state,"blocked");
+assert.equal(stoppedAfterQuote.reason,"listing_mismatch");
+assert.equal(stoppedAfterQuote.failureStage,"quote_validation");
+assert.equal(stoppedAfterQuote.retryAutomatically,false);
+assert.deepEqual(guestyMethods,["GET"]);
+assert.deepEqual(f.counts().audits,[]);
 for(const expiry of [20000,30000]){
  f=fixture();if(expiry===30000)f.quote.expiresAt=new Date(40000).toISOString();
  const batch=f.input.db.batch;f.input.db.batch=async()=>{const result=await batch();f.advance(expiry);return result};
- assert.equal((await run(f.input)).state,"manual_review");assert.deepEqual(f.counts(),{sends:0,audits:["manual_review"]});
+ const expired=await run(f.input);
+ assert.equal(expired.state,"manual_review");
+ assert.equal(expired.failureStage,"submission_window");
+ assert.equal(expired.retryAutomatically,false);
+ assert.deepEqual(f.counts(),{sends:0,audits:["manual_review"]});
 }
 f=fixture();f.input.send=async()=>{throw Error("unexpected")};assert.equal((await run(f.input)).state,"uncertain");assert.deepEqual(f.counts(),{sends:0,audits:["uncertain"]});
 // Verify no second submission after an uncertain outcome.

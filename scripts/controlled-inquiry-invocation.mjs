@@ -1,4 +1,4 @@
-import {INQUIRY_OUTCOME_REASONS} from "../cloudflare/guesty-nonblocking-contract.js";
+import {INQUIRY_FAILURE_STAGES,INQUIRY_OUTCOME_REASONS} from "../cloudflare/guesty-nonblocking-contract.js";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 // No implicit fetch, no CLI, no deployment or secret mutation.
 import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
@@ -83,8 +83,8 @@ export function safeControlledInvocationFailure(message){
     message==="controlled_approval_identity_mismatch"||message==="controlled_approval_window_too_short")
   return message;
  if(typeof message!=="string"||!message.startsWith(invocationFailurePrefix))return;
- const [status,reason,...extra]=message.slice(invocationFailurePrefix.length).split(":");
- if(!extra.length&&/^[1-5][0-9]{2}$/.test(status??"")&&
+ const [status,reason,stage,...extra]=message.slice(invocationFailurePrefix.length).split(":");
+ if(!extra.length&&(stage===undefined||INQUIRY_FAILURE_STAGES.includes(stage))&&/^[1-5][0-9]{2}$/.test(status??"")&&
     (reason==="unclassified"||invocationFailureReasons.has(reason)))return message;
 }
 
@@ -106,7 +106,8 @@ export async function invokeControlledInquiry({approval,token,transport,deadline
     const reason=invocationFailureReasons.has(data?.code)?data.code:
       invocationFailureReasons.has(data?.reason)?data.reason:"unclassified";
     const status=/^[1-5][0-9]{2}$/.test(String(response.status))?response.status:500;
-    throw Error(invocationFailurePrefix+status+":"+reason);
+    const stage=INQUIRY_FAILURE_STAGES.includes(data?.failureStage)?":"+data.failureStage:"";
+    throw Error(invocationFailurePrefix+status+":"+reason+stage);
    }
  return Object.freeze({state:data.state,auditRecorded:true,reconciled:true,retryAutomatically:false});
 }
