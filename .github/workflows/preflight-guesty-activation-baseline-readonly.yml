@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_active_version_id:
-        description: Full exact currently active Worker UUID
+        description: Full exact production active UUID to verify as the proposed rollback version
         required: true
         type: string
 permissions:
@@ -15,10 +15,13 @@ jobs:
     environment: cloudflare-production
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Inspect exact active production baseline
+      - name: Inspect exact active production baseline and proposed rollback version
         env:
           EXPECTED_ACTIVE_VERSION_ID: ${{ inputs.expected_active_version_id }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
