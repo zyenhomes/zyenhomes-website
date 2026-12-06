@@ -5,11 +5,11 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
 import {authorizeQuote,authorizeReplacementQuote} from "./authorize-controlled-quote.mjs";
-import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_PLATER_QUOTE,APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,PLATER_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {PLATER_QUOTE_TEST_KEY,runClaimedPlaterQuote,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
+import {CLAIM_FRESH_PLATER_QUOTE_SQL,FRESH_PLATER_QUOTE_TEST_KEY,runClaimedFreshPlaterQuote,PLATER_QUOTE_TEST_KEY,runClaimedPlaterQuote,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
   CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,
   REPLACEMENT_QUOTE_TEST_KEY,FRESH_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE,createIsolatedFreshQuoteStore,
   CLAIM_NEXT_QUOTE_SQL,NEXT_QUOTE_TEST_KEY,CONSUMED_INQUIRY_CLOSURE,createIsolatedNextQuoteStore,
@@ -47,7 +47,7 @@ function fixture(){
     assert.equal(opts.method,"POST");
     queryCalls++;
     const {sql,params}=JSON.parse(opts.body);
-    assert.ok([CLAIM_QUOTE_SQL,CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,CLAIM_NEXT_QUOTE_SQL,CLAIM_FOLLOWUP_QUOTE_SQL,CLAIM_POST_RUN_114_QUOTE_SQL,CLAIM_POST_RUN_130_QUOTE_SQL,CLAIM_POST_RUN_125_QUOTE_SQL,CLAIM_POST_RUN_120_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
+    assert.ok([CLAIM_FRESH_PLATER_QUOTE_SQL,CLAIM_QUOTE_SQL,CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,CLAIM_NEXT_QUOTE_SQL,CLAIM_FOLLOWUP_QUOTE_SQL,CLAIM_POST_RUN_114_QUOTE_SQL,CLAIM_POST_RUN_130_QUOTE_SQL,CLAIM_POST_RUN_125_QUOTE_SQL,CLAIM_POST_RUN_120_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL].includes(sql));
     const results=db.prepare(sql).all(...params);
     const changes=sql===READ_REPLACEMENT_QUOTE_GUARDS_SQL?0:db.prepare("SELECT changes() AS n").get().n;
     return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
@@ -596,3 +596,47 @@ for(const wrongListing of [false,true]){
   f.db.close();
 }
 console.log("PASS: isolated 109 Plater claim validates exact listing, dates and guest count, and blocks duplicates");
+
+{
+  const f=replacementFixture();
+  f.db.prepare("UPDATE booking_requests SET guesty_quote_id=?,guesty_sync_status='uncertain',guesty_sync_attempt_count=1")
+    .run(APPROVED_PLATER_QUOTE.quoteId);
+  let requests=0;
+  const transport=async(url,options)=>{
+    if(url.startsWith(root))return f.options.transport(url,options);
+    requests++;
+    assert.equal(options.method,"POST");
+    assert.equal(new URL(url).pathname,"/v1/quotes");
+    const {listingId,checkInDateLocalized,checkOutDateLocalized,guestsCount}=JSON.parse(options.body);
+    assert.deepEqual([listingId,checkInDateLocalized,checkOutDateLocalized,guestsCount],
+      [PLATER_TEST_BOOKING.listingId,"2027-01-18","2027-01-20",6]);
+    return {ok:true,json:async()=>({...quote(),unitTypeId:PLATER_TEST_BOOKING.listingId})};
+  };
+  const input={...f.input,...f.options,transport};
+  await assert.rejects(()=>runClaimedFreshPlaterQuote(input),/already_consumed/);
+  const prior=APPROVED_PLATER_QUOTE;
+  const seed=f.db.prepare(`INSERT INTO controlled_quote_attempts
+    (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
+    VALUES(?,?,?,'verified',?,?,?,?,?)`);
+  seed.run(PLATER_QUOTE_TEST_KEY,prior.sourceRun,prior.sourceCommit,prior.quoteId,
+    prior.expiresAt,prior.ratePlanId,prior.currency,prior.totalCents+1);
+  await assert.rejects(()=>runClaimedFreshPlaterQuote(input),/already_consumed/);
+  assert.equal(f.counts().authCalls,0);
+  assert.equal(requests,0);
+  f.db.prepare("UPDATE controlled_quote_attempts SET total_cents=? WHERE test_key=?")
+    .run(prior.totalCents,PLATER_QUOTE_TEST_KEY);
+  const booking=f.db.prepare("SELECT * FROM booking_requests").all();
+  const previous=f.db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?").get(PLATER_QUOTE_TEST_KEY);
+  const results=await Promise.allSettled([
+    runClaimedFreshPlaterQuote(input),
+    runClaimedFreshPlaterQuote({...input,runId:"101",commitSha:otherSha}),
+  ]);
+  assert.deepEqual(results.map(r=>r.status).sort(),["fulfilled","rejected"]);
+  assert.equal(f.counts().authCalls,1);
+  assert.equal(requests,1);
+  assert.deepEqual(f.db.prepare("SELECT * FROM booking_requests").all(),booking);
+  assert.deepEqual(f.db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?").get(PLATER_QUOTE_TEST_KEY),previous);
+  assert.equal(f.db.prepare("SELECT state FROM controlled_quote_attempts WHERE test_key=?").get(FRESH_PLATER_QUOTE_TEST_KEY).state,"verified");
+  f.db.close();
+}
+console.log("PASS: fresh Plater quote requires the exact expired prior audit and preserves existing records");

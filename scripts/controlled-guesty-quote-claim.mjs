@@ -1,5 +1,5 @@
 // Isolated test quote authorization. No default network transport or CLI.
-import {APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_PLATER_QUOTE,APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,PLATER_TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
 
@@ -155,6 +155,19 @@ export const PLATER_QUOTE_TEST_KEY="quote-109-plater-20270118-20270120-6-v1";
 
 export async function runClaimedPlaterQuote({account,token,transport,...input}={}){
   const store=await openQuoteStore({account,token,transport},PLATER_QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,[]);
+  return runClaimedControlledQuote({...input,store,transport,booking:PLATER_TEST_BOOKING});
+}
+
+export const FRESH_PLATER_QUOTE_TEST_KEY="quote-109-plater-20270118-20270120-6-v2";
+export const CLAIM_FRESH_PLATER_QUOTE_SQL=[
+  "INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha) SELECT ?,?,? WHERE 1=1",
+  EXACT_EXPIRED_AUDIT,
+  CLAIM_ONCE
+].join("\n");
+
+export async function runClaimedFreshPlaterQuote({account,token,transport,...input}={}){
+  const store=await openQuoteStore({account,token,transport},FRESH_PLATER_QUOTE_TEST_KEY,CLAIM_FRESH_PLATER_QUOTE_SQL,
+    auditIdentity(PLATER_QUOTE_TEST_KEY,APPROVED_PLATER_QUOTE));
   return runClaimedControlledQuote({...input,store,transport,booking:PLATER_TEST_BOOKING});
 }
 
