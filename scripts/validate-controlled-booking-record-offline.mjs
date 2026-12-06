@@ -186,6 +186,17 @@ console.log("PASS: one atomic fresh-quote link preserves booking state and prior
     f.db.prepare("UPDATE booking_requests SET guesty_sync_attempt_count=0 WHERE request_id=?").run(PLATER_REQUEST_ID);
     f.db.prepare("INSERT INTO guesty_inquiry_sync_attempts (attempt_id,request_id,claim_token) VALUES (?,?,?)").run("test-attempt",PLATER_REQUEST_ID,"test-claim");
     await assert.rejects(()=>store.verifyPlaterPreparedInquiry(options),/plater_inquiry_audit_not_empty/);
+    f.db.prepare("UPDATE guesty_inquiry_sync_attempts SET attempt_id=?,outcome='manual_review',guesty_reference=?,completed_at=CURRENT_TIMESTAMP WHERE request_id=?").run("attempt-47590719178","b".repeat(24),PLATER_REQUEST_ID);
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_status='processing',guesty_sync_attempt_count=1 WHERE request_id=?").run(PLATER_REQUEST_ID);
+    Date.now=()=>Date.parse(q.expiresAt)+1000;
+    assert.deepEqual(await store.reconcilePlaterInquiry({runId:"47590719178"}),{
+      requestId:PLATER_REQUEST_ID,quoteId:q.quoteId,syncStatus:"processing",attemptCount:1,auditRows:1,
+      audit:[{matchesRun:true,outcome:"manual_review",guestyReferenceRecorded:true,completed:true}]
+    });
+    assert.equal((await store.reconcilePlaterInquiry({runId:"1"})).audit[0].matchesRun,false);
+    await assert.rejects(()=>store.reconcilePlaterInquiry({runId:"invalid"}),/plater_reconciliation_run_invalid/);
+    f.db.prepare("UPDATE booking_requests SET guesty_quote_id=? WHERE request_id=?").run("c".repeat(24),PLATER_REQUEST_ID);
+    await assert.rejects(()=>store.reconcilePlaterInquiry({runId:"47590719178"}),/plater_reconciliation_booking_mismatch/);
     assert.equal(f.writes(),writes);
     assert.deepEqual(read.get(CONTROLLED_REQUEST_ID),prior);
   }finally{
