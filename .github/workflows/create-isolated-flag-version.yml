@@ -2152,7 +2152,7 @@ jobs:
 
   run_fresh_controlled_inquiry:
     # Closed pending exact-commit, quote, checksum and execution-window approval.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) }}
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) || startsWith(inputs.confirmation, format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} ', github.sha))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: guesty-webhook-activation
@@ -2170,6 +2170,7 @@ jobs:
           node-version: '22'
       - name: Rebuild the approved isolated artifact without credentials
         env:
+          APPROVAL: ${{ inputs.confirmation }}
           WRANGLER_SEND_METRICS: 'false'
         run: |
           set -euo pipefail
@@ -2178,7 +2179,9 @@ jobs:
           printf '%s\n' '{"name":"fresh-inquiry-toolchain","version":"1.0.0","private":true}' > "$toolchain/package.json"
           npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
           test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
-          node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/fresh-inquiry-run" "$GITHUB_SHA" "$toolchain/node_modules/.bin/wrangler" fresh-inquiry-worker-oauth
+          mode=fresh-inquiry-worker-oauth
+          if [[ "$APPROVAL" == RUN_ONE_PLATER_CONTROLLED_INQUIRY\ * ]]; then mode=plater-inquiry-worker-oauth; fi
+          node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/fresh-inquiry-run" "$GITHUB_SHA" "$toolchain/node_modules/.bin/wrangler" "$mode"
           node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/fresh-inquiry-run"
       - name: Run one isolated inquiry with a durable recovery checkpoint
         env:
@@ -2200,7 +2203,7 @@ jobs:
       ${{ always() && false && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' &&
           (startsWith(inputs.confirmation, format('RECOVER_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) ||
-           (startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) &&
+           ((startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) || startsWith(inputs.confirmation, format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} ', github.sha))) &&
             (needs.run_fresh_controlled_inquiry.result == 'failure' || needs.run_fresh_controlled_inquiry.result == 'cancelled'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

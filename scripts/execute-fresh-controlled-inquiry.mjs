@@ -3,8 +3,8 @@ import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {VERIFIED_FRESH_QUOTE as quote} from "./controlled-booking-identity.mjs";
-import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {APPROVED_PLATER_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {CONTROLLED_REQUEST_ID,PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {BASELINE_VERSION,TARGET} from "./nonblocking-upload-preflight.mjs";
 import {DISABLED_ACTIVE,planFreshInquiryExecution} from "./controlled-activation-release-plan.mjs";
 import {SECRET_SOURCE} from "./controlled-activation-artifact.mjs";
@@ -22,7 +22,9 @@ const branch="refs/heads/fast-track/nonblocking-inquiry";
 
 export function authorizeFreshControlledInquiry({env,head,now=Date.now()}={}){
  const [command,sha,quoteId,checksum,start,cutoff,...extra]=(env?.APPROVAL??"").split(" ");
- if(command!=="RUN_ONE_FRESH_CONTROLLED_INQUIRY"||sha!==head||quoteId!==quote.quoteId||
+ const plater=command==="RUN_ONE_PLATER_CONTROLLED_INQUIRY";
+ const quote=plater?APPROVED_PLATER_QUOTE:VERIFIED_FRESH_QUOTE;
+ if((!plater&&command!=="RUN_ONE_FRESH_CONTROLLED_INQUIRY")||sha!==head||quoteId!==quote.quoteId||
     extra.length||!/^[a-f0-9]{40}$/.test(head??"")||!/^[a-f0-9]{64}$/.test(checksum??"")||
     env.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!==repository||env.GITHUB_REF!==branch||
     env.GITHUB_EVENT_NAME!=="workflow_dispatch"||env.GITHUB_RUN_ATTEMPT!=="1"||
@@ -31,7 +33,7 @@ export function authorizeFreshControlledInquiry({env,head,now=Date.now()}={}){
  const plan=planFreshInquiryExecution({start,cutoff,now,quoteId,ratePlanId:quote.ratePlanId,
   totalCents:quote.totalCents,sourceCommit:head,activeVersion:DISABLED_ACTIVE,
   recoveryVersion:BASELINE_VERSION,attemptCount:0});
- return {checksum,start,cutoff,plan};
+ return {checksum,start,cutoff,plan,plater};
 }
 
 // Expose only fixed error families and explicitly enumerated privacy field names.
@@ -59,7 +61,9 @@ export async function executeFreshControlledInquiry({
  env,head,transport,clock=Date.now,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
  report=()=>{}
 }={}){
- const {checksum,start,cutoff,plan}=authorizeFreshControlledInquiry({env,head,now:clock()});
+ const {checksum,start,cutoff,plan,plater}=authorizeFreshControlledInquiry({env,head,now:clock()});
+ const quote=plater?APPROVED_PLATER_QUOTE:VERIFIED_FRESH_QUOTE;
+ const requestId=plater?PLATER_REQUEST_ID:CONTROLLED_REQUEST_ID;
  verifyRunnerPrivacy(env);
  const phase=async(name,action)=>{
   report({phase:name,status:"started"});
@@ -80,6 +84,7 @@ export async function executeFreshControlledInquiry({
     !/^[A-Za-z0-9_-]{48,256}$/.test(inquiryToken??""))
   throw Error("fresh_inquiry_workflow_dependencies_missing");
  const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
+ if(receipt.mode!==(plater?"plater-inquiry-worker-oauth":"fresh-inquiry-worker-oauth"))throw Error("fresh_inquiry_build_mismatch");
  const bundle=readFileSync(join(dir,"bundle","guesty-nonblocking-isolated-worker-candidate.js"));
  const staged=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
  await phase("verify_artifact",()=>staged.verifyFreshInquiryBuild({head,receipt,bundle,checksum}));
@@ -88,7 +93,7 @@ export async function executeFreshControlledInquiry({
   ...options,headers:{...options.headers,Authorization:"Bearer "+secret,Accept:"application/json"}
  });
  const cfRequest=authenticate(token),gitRequest=authenticate(gitToken);
- const cf=makeCloudflareFreshInquiry({account,token,transport,clock});
+ const cf=makeCloudflareFreshInquiry({account,token,transport,clock,plater});
  const store=createGithubPrivacyStore({request:gitRequest,baseSha:head,accountId:account,
   key:key?.trim().toLowerCase()});
  const settings=createIsolatedPrivacySettings({accountId:account,request:cfRequest});
@@ -152,15 +157,15 @@ export async function executeFreshControlledInquiry({
    verifyBeforeInvocation:()=>phase("verify_active_runtime_and_privacy",ops.verifyBeforeInvocation),
    verifyAudit:async approval=>{
     const db=cf.binding();
-    const record=await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(CONTROLLED_REQUEST_ID).first();
+    const record=await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(requestId).first();
     const attempts=(await db.prepare("SELECT attempt_id,request_id,claim_token,outcome,guesty_reference,completed_at FROM guesty_inquiry_sync_attempts WHERE request_id=?")
-      .bind(CONTROLLED_REQUEST_ID).all()).results;
+      .bind(requestId).all()).results;
     const audit=attempts[0];
-    return attempts.length===1&&record.request_id===CONTROLLED_REQUEST_ID&&
+    return attempts.length===1&&record.request_id===requestId&&
      record.guesty_quote_id===quote.quoteId&&record.quote_total_cents===quote.totalCents&&record.quote_currency==="CAD"&&
      record.request_status==="received"&&record.guesty_sync_status==="processing"&&
      record.guesty_sync_attempt_count===1&&record.guesty_sync_claim_token===approval.claimToken&&record.guesty_reference===null&&
-     audit.request_id===CONTROLLED_REQUEST_ID&&audit.attempt_id===approval.attemptId&&
+     audit.request_id===requestId&&audit.attempt_id===approval.attemptId&&
      audit.claim_token===approval.claimToken&&audit.outcome==="manual_review"&&
      /^[a-f0-9]{24}$/i.test(audit.guesty_reference??"")&&!!audit.completed_at;
    },

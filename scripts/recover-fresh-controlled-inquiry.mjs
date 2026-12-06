@@ -11,7 +11,8 @@ export async function recoverFreshInquiry({env,head,transport}={}){
  const {GITHUB_SHA,GITHUB_REPOSITORY,GITHUB_REF,GITHUB_EVENT_NAME,GITHUB_RUN_ATTEMPT,
   APPROVAL,GITHUB_RUN_ID,GITHUB_TOKEN,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_ISOLATED_UPLOAD_TOKEN:token,
   ISOLATED_PRIVACY_RECOVERY_KEY:key}=env??{};
- const automatic=APPROVAL?.startsWith("RUN_ONE_FRESH_CONTROLLED_INQUIRY "+head+" ");
+ const automatic=["RUN_ONE_FRESH_CONTROLLED_INQUIRY","RUN_ONE_PLATER_CONTROLLED_INQUIRY"]
+  .some(command=>APPROVAL?.startsWith(command+" "+head+" "));
  const runId=automatic?GITHUB_RUN_ID:APPROVAL?.split(" ").at(-1);
  if(!/^[a-f0-9]{40}$/.test(head??"")||GITHUB_SHA!==head||GITHUB_REPOSITORY!=="zyenhomes/zyenhomes-website"||
     GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||GITHUB_EVENT_NAME!=="workflow_dispatch"||

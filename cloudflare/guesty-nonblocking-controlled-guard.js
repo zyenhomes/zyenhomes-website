@@ -1,8 +1,8 @@
 import {V2_ID,isV2Approval,assertV2Identity} from "../scripts/v2-inquiry-identity.mjs";
 // Exact controlled test only. No network, database writes or production fallback.
-import {TEST_BOOKING,validateControlledQuote} from "../scripts/controlled-guesty-quote.mjs";
+import {PLATER_TEST_BOOKING,TEST_BOOKING,validateControlledQuote} from "../scripts/controlled-guesty-quote.mjs";
 import {QUOTE_TEST_KEY} from "../scripts/controlled-guesty-quote-claim.mjs";
-import {CONTROLLED_REQUEST_ID,PROPERTY_ID,READ_QUOTE_SQL} from "../scripts/controlled-booking-record.mjs";
+import {CONTROLLED_REQUEST_ID,PLATER_REQUEST_ID,PROPERTY_ID,READ_QUOTE_SQL} from "../scripts/controlled-booking-record.mjs";
 export const DISABLED_FLAGS=Object.freeze([
  "GUESTY_QUOTE_CREATE_TEST_ENABLED","GUESTY_QUOTE_READONLY_DIAGNOSTIC_ENABLED",
  "GUESTY_OPEN_API_AUTH_DIAGNOSTIC_ENABLED","BOOKING_REQUESTS_ENABLED","GUESTY_WEBHOOKS_ENABLED"
@@ -25,11 +25,17 @@ export function assertControlledCutoff(env,approval,now){
     Date.parse(approval.expiresAt)>deadline)
    throw Error("controlled_execution_cutoff");
 }
+function bookingFor(approval){
+ if(isV2Approval(approval)&&V2_ID.requestId===PLATER_REQUEST_ID)
+   return {propertyId:"109-plater",booking:PLATER_TEST_BOOKING};
+ return {propertyId:PROPERTY_ID,booking:TEST_BOOKING};
+}
 export function assertControlledApproval(a,now){
+ const {propertyId,booking}=bookingFor(a);
  if(!Number.isFinite(now)||a?.approved!==true||(!isV2Approval(a)&&a.requestId!==CONTROLLED_REQUEST_ID)||
-    a.propertyId!==PROPERTY_ID||a.checkIn!==TEST_BOOKING.checkIn||
-    a.checkOut!==TEST_BOOKING.checkOut||a.guests!==TEST_BOOKING.guests||
-    a.accountId!==TEST_BOOKING.accountId||a.listingId!==TEST_BOOKING.listingId||
+    a.propertyId!==propertyId||a.checkIn!==booking.checkIn||
+    a.checkOut!==booking.checkOut||a.guests!==booking.guests||
+    a.accountId!==booking.accountId||a.listingId!==booking.listingId||
     typeof a.quoteId!=="string"||!/^[a-f0-9]{24}$/i.test(a.quoteId)||
     typeof a.ratePlanId!=="string"||!a.ratePlanId.trim()||
     a.currency!=="CAD"||!Number.isSafeInteger(a.totalCents)||a.totalCents<=0||
@@ -56,7 +62,8 @@ export async function verifyControlledProvenance({db,approval:a,record,quote,now
     audit.rate_plan_id!==a.ratePlanId||audit.currency!==a.currency||
     audit.total_cents!==a.totalCents)
    throw Error("controlled_quote_audit_mismatch");
- const expected={request_id:a.requestId,property_id:PROPERTY_ID,
+ const {propertyId,booking}=bookingFor(a);
+ const expected={request_id:a.requestId,property_id:propertyId,
    guest_name:"Zyen Test",guest_email:a.guestEmail,guest_phone:a.guestPhone,
    check_in:a.checkIn,check_out:a.checkOut,guests:a.guests,
    quote_total_cents:a.totalCents,quote_currency:a.currency,
@@ -67,7 +74,7 @@ export async function verifyControlledProvenance({db,approval:a,record,quote,now
  if(!record||!Object.entries(expected).every(([k,v])=>record[k]===v))
    throw Error("controlled_booking_record_mismatch");
  if(quote!==undefined){
-   const q=validateControlledQuote(quote,now);
+   const q=validateControlledQuote(quote,now,booking);
    if(q.quoteId!==a.quoteId||q.expiresAt!==a.quoteExpiresAt||
       q.ratePlanId!==a.ratePlanId||q.currency!==a.currency||q.totalCents!==a.totalCents)
      throw Error("controlled_live_quote_mismatch");

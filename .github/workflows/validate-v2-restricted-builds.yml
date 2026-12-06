@@ -178,3 +178,14 @@ jobs:
             assert.equal(code(new Error(secret)),"fresh_inquiry_workflow_failed");
           console.log("PASS: exact allowlisted privacy checks and sanitized HTTP failure codes");
           NODE
+      - name: Build and rehearse the pinned 109 Plater inquiry offline
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          for suffix in first second; do
+            node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/plater-$suffix" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" plater-inquiry-worker-oauth
+          done
+          cmp "$RUNNER_TEMP/plater-first/build-receipt.json" "$RUNNER_TEMP/plater-second/build-receipt.json"
+          node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/plater-first"

@@ -2,17 +2,18 @@
 import {isDeepStrictEqual} from "node:util";
 import { TARGET } from "./nonblocking-upload-preflight.mjs";
 import { DISABLED_ACTIVE } from "./controlled-activation-release-plan.mjs";
-import { VERIFIED_FRESH_QUOTE } from "./controlled-booking-identity.mjs";
+import { APPROVED_PLATER_QUOTE, VERIFIED_FRESH_QUOTE } from "./controlled-booking-identity.mjs";
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const sha256=/^[a-f0-9]{64}$/;
 const run=/^[1-9][0-9]{0,19}$/;
 
 function validateCandidate(value){
+ const quote=value?.flags?.GUESTY_CONTROLLED_V2_QUOTE_ID===APPROVED_PLATER_QUOTE.quoteId?APPROVED_PLATER_QUOTE:VERIFIED_FRESH_QUOTE;
  if(!uuid.test(value?.candidate??"")||value.candidate===DISABLED_ACTIVE||
     !sha256.test(value?.checksum??"")||value.restoreVersion!==DISABLED_ACTIVE||
-    value.flags?.GUESTY_CONTROLLED_V2_QUOTE_ID!==VERIFIED_FRESH_QUOTE.quoteId||
-    value.flags?.GUESTY_CONTROLLED_V2_RATE_PLAN_ID!==VERIFIED_FRESH_QUOTE.ratePlanId||
+    value.flags?.GUESTY_CONTROLLED_V2_QUOTE_ID!==quote.quoteId||
+    value.flags?.GUESTY_CONTROLLED_V2_RATE_PLAN_ID!==quote.ratePlanId||
     value.flags?.GUESTY_V2_AUTH_MODE!=="worker_oauth"||
     value.flags?.GUESTY_V2_REGISTRATION_ENABLED!=="false")
   throw Error("fresh_inquiry_recovery_candidate_invalid");
