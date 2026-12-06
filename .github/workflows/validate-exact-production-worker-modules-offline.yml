@@ -1,0 +1,22 @@
+name: Validate Exact Production Worker Modules (Offline)
+on:
+  pull_request:
+    paths:
+      - 'scripts/inspect-exact-production-worker-modules-readonly.mjs'
+      - 'scripts/validate-exact-production-worker-modules-offline.mjs'
+      - '.github/workflows/inspect-exact-production-worker-modules-readonly.yml'
+      - '.github/workflows/validate-exact-production-worker-modules-offline.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-exact-production-worker-modules-offline.mjs
