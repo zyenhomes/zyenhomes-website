@@ -189,3 +189,4 @@ jobs:
           done
           cmp "$RUNNER_TEMP/plater-first/build-receipt.json" "$RUNNER_TEMP/plater-second/build-receipt.json"
           node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/plater-first"
+          node scripts/validate-plater-inquiry-bundle-offline.mjs "$RUNNER_TEMP/plater-first"

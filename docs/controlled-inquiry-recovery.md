@@ -1,4 +1,14 @@
 # Controlled inquiry recovery checklist — preparation only
+ 
+## PR #214 launch handoff
+
+The 109 Plater Street test booking `controlled-109-20270118-20270120-v1` (January 18–20, 2027, six guests) is linked to quote `6b142172a04439a5a93b681b`. [Run #140](https://github.com/zyenhomes/zyenhomes-website/actions/runs/47590719178) made one Worker invocation and independent recovery verified the original Worker and privacy settings. [Read-only reconciliation #141](https://github.com/zyenhomes/zyenhomes-website/actions/runs/47594548575) found one completed `uncertain` audit entry matching the run, no Guesty reference, and the booking still claimed in `processing`. Guesty Support has escalated the backend request trace to its API team. The quote's verified creation audit recorded expiry at 2026-12-06T14:36:35.139Z.
+
+Keep the inquiry and recovery jobs closed on the PR branch. Preserve the original claim, booking and audit. Provider confirmation is required before resolving the uncertain outcome. If Guesty supplies a reference, match the account, listing, quote, stay dates, guest count and status before proposing reconciliation. If Guesty confirms no inquiry was created, use the trace to review the failure before proposing any separately authorized controlled test.
+
+The offline build verifies the exact Plater bundle with a synthetic SQLite booking and injected Guesty responses. It checks authentication, one atomic claim, inquiry-only payload, reservation verification, durable uncertainty diagnostics and replay rejection. Production cutover still needs an independent production baseline and rollback review, explicit production approval, and a separately verified deployment. A green offline build does not establish provider delivery.
+
+## Historical preparation notes
 
 - Current disabled deployed version: 673b1e7d-f603-4c4f-9564-c9901cc03717. Historical disabled recovery: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff.
 - Do not enable hard gates, change secrets, upload, deploy, or invoke the inquiry in this preparation. The current deployed Worker cannot execute the inquiry.

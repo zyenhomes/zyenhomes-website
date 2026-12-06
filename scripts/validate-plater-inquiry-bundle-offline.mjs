@@ -1,0 +1,134 @@
+// Exercise the exact Wrangler bundle with synthetic records and an in-memory database.
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import {DatabaseSync} from "node:sqlite";
+import {APPROVED_PLATER_QUOTE as quote} from "./controlled-booking-identity.mjs";
+import {PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {PLATER_TEST_BOOKING as booking} from "./controlled-guesty-quote.mjs";
+import {PLATER_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+
+const dir=process.argv[2];
+const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
+assert.equal(receipt.mode,"plater-inquiry-worker-oauth");
+const {default:worker}=await import(pathToFileURL(join(dir,"bundle",receipt.entry)));
+const {buildControlledApproval}=await import(pathToFileURL(join(dir,"source","scripts","controlled-inquiry-invocation.mjs")));
+const endpoint="https://open-api.guesty.com";
+const ingress="https://isolated.example.invalid/internal/inquiry-test";
+const ingressToken="x".repeat(64), reservationId="b".repeat(24);
+const now=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START)+1000;
+const guest={email:"test@example.invalid",phone:"+14165550100"};
+const approval=buildControlledApproval({
+ record:quote,expectedQuoteId:quote.quoteId,expectedRatePlanId:quote.ratePlanId,expectedTotalCents:quote.totalCents,
+ requestId:PLATER_REQUEST_ID,guest,runId:"123",deadline:receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE,now
+});
+const migrationPaths=["migrations/0001_booking_requests.sql","migrations/0003_booking_request_guesty_quote_id.sql",
+ "migrations/0004_guesty_inquiry_sync_claims.sql","migrations/0005_booking_request_idempotency.sql",
+ "isolated-migrations/0001_controlled_quote_attempt.sql"];
+const fixture={_id:quote.quoteId,accountId:booking.accountId,unitTypeId:booking.listingId,
+ checkInDateLocalized:booking.checkIn,checkOutDateLocalized:booking.checkOut,guestsCount:booking.guests,
+ createdAt:new Date(now-60000).toISOString(),expiresAt:quote.expiresAt,
+ rates:{ratePlans:[{ratePlan:{_id:quote.ratePlanId,money:{currency:quote.currency,invoiceItems:[{amount:quote.totalCents/100}]}}}]}};
+function seed(sqlite){
+ for(const path of migrationPaths)sqlite.exec(readFileSync(join(dir,"source","cloudflare",path),"utf8"));
+ sqlite.prepare(`INSERT INTO booking_requests (request_id,property_id,guest_name,guest_email,guest_phone,check_in,
+  check_out,guests,quote_total_cents,guesty_quote_id) VALUES (?,'109-plater','Zyen Test',?,?,?,?,?,?,?)`)
+  .run(PLATER_REQUEST_ID,guest.email,guest.phone,booking.checkIn,booking.checkOut,booking.guests,quote.totalCents,quote.quoteId);
+ sqlite.prepare(`INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,
+  rate_plan_id,currency,total_cents) VALUES (?,?,?,'verified',?,?,?,?,?)`)
+  .run(PLATER_QUOTE_TEST_KEY,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,quote.ratePlanId,
+   quote.currency,quote.totalCents);
+}
+function d1(sqlite){
+ return {
+  prepare(sql){return {bind(...args){
+   const statement=sqlite.prepare(sql);
+   return {
+    first:async()=>statement.get(...args)??null,
+    run:async()=>({success:true,meta:{changes:Number(statement.run(...args).changes)}}),
+    batchResult(){
+     const results=statement.all(...args);
+     return {success:true,results,meta:{changes:sqlite.prepare("SELECT changes() AS n").get().n}};
+    }
+   };
+  }};},
+  async batch(statements){
+   sqlite.exec("BEGIN");
+   try{
+    const results=statements.map(statement=>statement.batchResult());
+    sqlite.exec("COMMIT");
+    return results;
+   }catch(error){
+    sqlite.exec("ROLLBACK");
+    throw error;
+   }
+  }
+ };
+}
+function request(token=ingressToken){
+ return new Request(ingress,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+  body:JSON.stringify(approval)});
+}
+const realFetch=globalThis.fetch,realNow=Date.now;
+try{
+ Date.now=()=>now;
+ for(const scenario of ["verified","upstream_503","lost_response"]){
+  const sqlite=new DatabaseSync(":memory:");
+  try{
+   seed(sqlite);
+   const calls=[];
+   globalThis.fetch=async(url,options)=>{
+    const target=new URL(url);
+    assert.equal(target.origin,endpoint);
+    calls.push([options.method,target.pathname]);
+    if(target.pathname==="/oauth2/token")return Response.json({access_token:"fixture-token",expires_in:3600});
+    if(target.pathname.endsWith("/"+quote.quoteId))return Response.json(fixture);
+    if(target.pathname==="/v1/reservations-v3/quote"){
+     const body=JSON.parse(options.body);
+     assert.equal(options.method,"POST");
+     assert.equal(body.quoteId,quote.quoteId);
+     assert.equal(body.status,"inquiry");
+     assert.equal(body.ratePlanId,quote.ratePlanId);
+     assert.ok(["ignoreTerms","ignoreBlocks","ignoreCalendar"].every(key=>body[key]===false));
+     if(scenario==="lost_response")throw Error("synthetic disconnect after submission");
+     if(scenario==="upstream_503")return Response.json({message:"fixture upstream error"},{status:503});
+     return Response.json({reservationId,status:"inquiry",quoteId:quote.quoteId,unitTypeId:booking.listingId},{status:201});
+    }
+    assert.equal(target.pathname,"/v1/reservations-v3");
+    assert.equal(target.searchParams.get("reservationIds"),reservationId);
+    return Response.json([{_id:reservationId,status:"inquiry",quoteId:quote.quoteId,accountId:booking.accountId,
+     stay:[{unitTypeId:booking.listingId,checkInDateLocalized:booking.checkIn,checkOutDateLocalized:booking.checkOut,
+      guestsCount:booking.guests}]}]);
+   };
+   const env={...receipt.flags,ISOLATED_BOOKING_DB:d1(sqlite),GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN:ingressToken,
+    GUESTY_OPEN_API_CLIENT_ID:"fixture-client",GUESTY_OPEN_API_CLIENT_SECRET:"fixture-secret"};
+   assert.equal((await worker.fetch(request("wrong-token"),env)).status,401);
+   assert.deepEqual(calls,[]);
+   const response=await worker.fetch(request(),env);
+   const result=await response.json();
+   const verified=scenario==="verified";
+   const outcome=verified?"manual_review":"uncertain";
+   const reason=verified?null:scenario==="upstream_503"?"submission_upstream_5xx":"submission_transport_failed";
+   assert.equal(response.status,202,JSON.stringify(result));
+   assert.deepEqual([result.state,result.auditRecorded,result.reconciled,result.reason,result.retryAutomatically],
+    [outcome,true,verified,reason,false]);
+   const expectedCalls=[["POST","/oauth2/token"],["GET","/v1/quotes/"+quote.quoteId],["POST","/v1/reservations-v3/quote"]];
+   if(verified)expectedCalls.push(["GET","/v1/reservations-v3"]);
+   assert.deepEqual(calls,expectedCalls);
+   const audit=sqlite.prepare("SELECT outcome,guesty_reference,error_category FROM guesty_inquiry_sync_attempts").all();
+   assert.deepEqual(audit.map(row=>[row.outcome,row.guesty_reference,row.error_category]),
+    [[outcome,verified?reservationId:null,reason??outcome]]);
+   const duplicate=await worker.fetch(request(),env);
+   assert.equal(duplicate.status,403);
+   assert.equal(calls.filter(([method,path])=>method==="POST"&&path==="/v1/reservations-v3/quote").length,1);
+   const record=sqlite.prepare("SELECT guesty_sync_status,guesty_sync_attempt_count FROM booking_requests").get();
+   assert.deepEqual([record.guesty_sync_status,record.guesty_sync_attempt_count],["processing",1]);
+   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts").get().n,1);
+  }finally{sqlite.close();}
+ }
+}finally{
+ globalThis.fetch=realFetch;
+ Date.now=realNow;
+}
+console.log("PASS: compiled Plater Worker authenticates, claims once, verifies a matching inquiry and blocks replay after ambiguous outcomes");
