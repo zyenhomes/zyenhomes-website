@@ -1,8 +1,8 @@
 // Isolated-only booking record preparation. No implicit network or CLI.
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,PLATER_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
+import {FRESH_PLATER_QUOTE_TEST_KEY,PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
 export const FRESH_BOOKING_QUOTE_TEST_KEY=POST_RUN_130_QUOTE_TEST_KEY;
@@ -10,6 +10,7 @@ export {VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 export const CONTROLLED_REQUEST_ID="controlled-149-20270118-20270120-v1";
 export const PROPERTY_ID="149-tyrolean";
 export const PLATER_REQUEST_ID="controlled-109-20270118-20270120-v1";
+export const FRESH_PLATER_REQUEST_ID="controlled-109-20270118-20270120-v2";
 export const LINK_FRESH_QUOTE_SQL=`
 UPDATE booking_requests
 SET guesty_quote_id=?,quote_total_cents=?
@@ -65,6 +66,10 @@ RETURNING request_id,guesty_quote_id,quote_total_cents
 
 export const INSERT_PLATER_RECORD_SQL=INSERT_RECORD_SQL.replace(
   "AND julianday", "AND run_id=? AND commit_sha=? AND julianday"
+);
+
+export const INSERT_FRESH_PLATER_RECORD_SQL=INSERT_PLATER_RECORD_SQL.replace(
+  "RETURNING", "AND NOT EXISTS (SELECT 1 FROM guesty_inquiry_sync_attempts WHERE request_id=?)\nRETURNING"
 );
 
 function validateAudit(a,now,testKey=QUOTE_TEST_KEY){
@@ -162,13 +167,16 @@ export async function openControlledBookingStore({account,token,transport}={}){
     const a=validateAudit(qr.results[0],now,testKey);
     if(a.quote_id!==approvedQuoteId)throw Error("approved_quote_mismatch");
     if(expected!==undefined)assertApprovedAudit(a,expected,now);
+    const freshPlater=testKey===FRESH_PLATER_QUOTE_TEST_KEY;
+    const pinQuoteSource=freshPlater||testKey===PLATER_QUOTE_TEST_KEY;
     const args=[requestId,propertyId,g.name,g.email,g.phone,
       booking.checkIn,booking.checkOut,String(booking.guests),
       "Controlled integration test - do not confirm or collect payment.",
       testKey,a.quote_id,a.quote_expires_at,a.rate_plan_id,String(a.total_cents),
-      ...(testKey===PLATER_QUOTE_TEST_KEY?[a.run_id,a.commit_sha]:[]),
-      a.quote_id,requestId];
-    const r=await query(testKey===PLATER_QUOTE_TEST_KEY?INSERT_PLATER_RECORD_SQL:INSERT_RECORD_SQL,args);
+      ...(pinQuoteSource?[a.run_id,a.commit_sha]:[]),
+      a.quote_id,requestId,...(freshPlater?[requestId]:[])];
+    const insertSql=freshPlater?INSERT_FRESH_PLATER_RECORD_SQL:pinQuoteSource?INSERT_PLATER_RECORD_SQL:INSERT_RECORD_SQL;
+    const r=await query(insertSql,args);
     if(r.meta.changes!==1||r.results.length!==1||
        r.results[0].request_id!==requestId||
        r.results[0].guesty_quote_id!==a.quote_id||
@@ -268,6 +276,17 @@ export async function openControlledBookingStore({account,token,transport}={}){
       return Object.freeze({quoteId:a.quote_id,ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:a.currency,totalCents:a.total_cents});
     },
     prepareRecord:input=>prepareRecord(input),
+    async prepareFreshPlaterRecord({approvedQuoteId,guest}={}){
+      const expected=APPROVED_FRESH_PLATER_QUOTE;
+      if(approvedQuoteId!==expected.quoteId)throw Error("approved_quote_mismatch");
+      const record=await prepareRecord({approvedQuoteId,guest,expected},{
+        requestId:FRESH_PLATER_REQUEST_ID,propertyId:"109-plater",booking:PLATER_TEST_BOOKING,testKey:FRESH_PLATER_QUOTE_TEST_KEY
+      });
+      const audit=await query("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts WHERE request_id=?",[FRESH_PLATER_REQUEST_ID]);
+      if(audit.results.length!==1||audit.results[0].n!==0)
+        throw Error("plater_inquiry_audit_not_empty_do_not_retry");
+      return Object.freeze({...record,syncStatus:"pending",attemptCount:0,auditRows:0});
+    },
     preparePlaterRecord:({approvedQuoteId,guest}={})=>{
       if(approvedQuoteId!==APPROVED_PLATER_QUOTE.quoteId)throw Error("approved_quote_mismatch");
       return prepareRecord({approvedQuoteId,guest,expected:APPROVED_PLATER_QUOTE},{

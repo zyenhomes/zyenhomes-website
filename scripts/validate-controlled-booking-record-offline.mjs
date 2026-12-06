@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import {DatabaseSync} from "node:sqlite";
 import {readFileSync} from "node:fs";
-import {APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,POST_RUN_114_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {PLATER_REQUEST_ID,CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,INSERT_PLATER_RECORD_SQL,LINK_FRESH_QUOTE_SQL,VERIFIED_FRESH_QUOTE,openControlledBookingStore} from "./controlled-booking-record.mjs";
+import {FRESH_PLATER_QUOTE_TEST_KEY,PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,POST_RUN_114_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {FRESH_PLATER_REQUEST_ID,INSERT_FRESH_PLATER_RECORD_SQL,PLATER_REQUEST_ID,CONTROLLED_REQUEST_ID,INSERT_RECORD_SQL,INSERT_PLATER_RECORD_SQL,LINK_FRESH_QUOTE_SQL,VERIFIED_FRESH_QUOTE,openControlledBookingStore} from "./controlled-booking-record.mjs";
 const account="a".repeat(32),root="https://api.cloudflare.com/client/v4/accounts/"+account+"/d1/database/"+DB;
 const quoteId="1234567890abcdef12345678";
 const input={approvedQuoteId:quoteId,guest:{email:"test@example.invalid",phone:"+14165550100"}};
@@ -23,11 +23,11 @@ function fixture(sqliteNow){
     }
     assert.equal(url,root+"/query");assert.equal(opts.method,"POST");
     const {sql,params}=JSON.parse(opts.body);
-    if(sql===INSERT_RECORD_SQL||sql===INSERT_PLATER_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL)writes++;
+    if(sql===INSERT_RECORD_SQL||sql===INSERT_PLATER_RECORD_SQL||sql===INSERT_FRESH_PLATER_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL)writes++;
     else assert.ok(sql.startsWith("SELECT "));
     const statement=sqliteNow===undefined?sql:sql.replaceAll("julianday('now')","julianday("+sqliteNow+")");
     const results=db.prepare(statement).all(...params);
-    const changes=sql===INSERT_RECORD_SQL||sql===INSERT_PLATER_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL?db.prepare("SELECT changes() AS n").get().n:0;
+    const changes=sql===INSERT_RECORD_SQL||sql===INSERT_PLATER_RECORD_SQL||sql===INSERT_FRESH_PLATER_RECORD_SQL||sql===LINK_FRESH_QUOTE_SQL?db.prepare("SELECT changes() AS n").get().n:0;
     return {ok:true,json:async()=>({success:true,result:[{success:true,results,meta:{changes}}]})};
   }};
   function seed({state="verified",expiry=new Date(Date.now()+600000).toISOString(),id=quoteId}={}){
@@ -205,3 +205,52 @@ console.log("PASS: one atomic fresh-quote link preserves booking state and prior
   }
 }
 console.log("PASS: one 109 Plater insert requires exact quote audit and preserves the earlier booking");
+
+{
+  const q=APPROVED_FRESH_PLATER_QUOTE;
+  const now=Date.parse(q.expiresAt)-60000;
+  const originalClock=Date.now;
+  Date.now=()=>now;
+  const f=fixture(now/86400000+2440587.5);
+  try{
+    f.db.prepare(`INSERT INTO booking_requests
+      (request_id,property_id,guest_name,guest_email,guest_phone,check_in,check_out,guests,
+       quote_total_cents,guesty_quote_id,guesty_sync_status,guesty_sync_attempt_count)
+      VALUES(?,?,?,?,?,?,?,?,?,?,'processing',1)`)
+      .run(PLATER_REQUEST_ID,"109-plater","Zyen Test",input.guest.email,input.guest.phone,
+        "2027-01-18","2027-01-20",6,APPROVED_PLATER_QUOTE.totalCents,APPROVED_PLATER_QUOTE.quoteId);
+    const addAudit=f.db.prepare("INSERT INTO guesty_inquiry_sync_attempts (attempt_id,request_id,claim_token) VALUES (?,?,?)");
+    addAudit.run("attempt-47590719178",PLATER_REQUEST_ID,"original-claim");
+    const read=f.db.prepare("SELECT * FROM booking_requests WHERE request_id=?");
+    const before=read.get(PLATER_REQUEST_ID);
+    const priorAudit=f.db.prepare("SELECT * FROM guesty_inquiry_sync_attempts WHERE request_id=?").all(PLATER_REQUEST_ID);
+    f.db.prepare(`INSERT INTO controlled_quote_attempts
+      (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,rate_plan_id,currency,total_cents)
+      VALUES (?,?,?,'verified',?,?,?,?,?)`)
+      .run(FRESH_PLATER_QUOTE_TEST_KEY,"1",q.sourceCommit,q.quoteId,q.expiresAt,q.ratePlanId,q.currency,q.totalCents);
+    const store=await openControlledBookingStore(f.options);
+    const args={approvedQuoteId:q.quoteId,guest:input.guest};
+    await assert.rejects(()=>store.prepareFreshPlaterRecord({...args,approvedQuoteId:APPROVED_PLATER_QUOTE.quoteId}),/approved_quote_mismatch/);
+    await assert.rejects(()=>store.prepareFreshPlaterRecord(args),/approved_quote_audit_mismatch/);
+    assert.equal(f.writes(),0);
+    f.db.prepare("UPDATE controlled_quote_attempts SET run_id=? WHERE test_key=?").run(q.sourceRun,FRESH_PLATER_QUOTE_TEST_KEY);
+    f.db.exec("PRAGMA foreign_keys=OFF");
+    addAudit.run("orphan-audit",FRESH_PLATER_REQUEST_ID,"test-claim");
+    f.db.exec("PRAGMA foreign_keys=ON");
+    await assert.rejects(()=>store.prepareFreshPlaterRecord(args),/record_insert_unverified_do_not_retry/);
+    assert.equal(read.get(FRESH_PLATER_REQUEST_ID),undefined);
+    f.db.prepare("DELETE FROM guesty_inquiry_sync_attempts WHERE request_id=?").run(FRESH_PLATER_REQUEST_ID);
+    const results=await Promise.allSettled([store.prepareFreshPlaterRecord(args),store.prepareFreshPlaterRecord(args)]);
+    assert.deepEqual(results.map(x=>x.status).sort(),["fulfilled","rejected"]);
+    assert.deepEqual(results.find(x=>x.status==="fulfilled").value,{
+      requestId:FRESH_PLATER_REQUEST_ID,quoteId:q.quoteId,ratePlanId:q.ratePlanId,expiresAt:q.expiresAt,
+      currency:"CAD",totalCents:q.totalCents,syncStatus:"pending",attemptCount:0,auditRows:0
+    });
+    assert.deepEqual(read.get(PLATER_REQUEST_ID),before);
+    assert.deepEqual(f.db.prepare("SELECT * FROM guesty_inquiry_sync_attempts WHERE request_id=?").all(PLATER_REQUEST_ID),priorAudit);
+  }finally{
+    Date.now=originalClock;
+    f.db.close();
+  }
+}
+console.log("PASS: fresh 109 Plater booking is inserted once and preserves run 140 records");
