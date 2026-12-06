@@ -3,7 +3,8 @@
 Status: **BLOCKED — no production version creation or activation authorized.**
 
 ## Established evidence
-- The last verified active production Worker version was `f7f21644-8fae-43ea-afef-38efaf3cd6ba` (recheck immediately before any future action).
+- Proposed rollback version: `4a996889-13c9-4e63-bf73-c8a963534217`. Cloudflare Deployments showed it as the sole active version, and [read-only binding inspection #3](https://github.com/zyenhomes/zyenhomes-website/actions/runs/47612181511) confirmed 100% traffic, both flags disabled, required binding types, and matching visible D1 and KV targets. Rate limiter target and settings, script and runtime metadata, and secret preservation still require review. No rollback is authorized or has been executed.
+- An earlier verified active production Worker version was `f7f21644-8fae-43ea-afef-38efaf3cd6ba` (recheck immediately before any future action).
 - The active version had 100% traffic, required binding names, `BOOKING_REQUESTS_ENABLED=false`, and `GUESTY_WEBHOOKS_ENABLED=false` at the last read-only inspection.
 - The active version's `resources.script.etag` is available through the Cloudflare version metadata API.
 - The isolated test created an **undeployed** version and retained baseline binding names/types; it used **synthetic test code**, not the production executable.
@@ -33,7 +34,7 @@ A version-only upload from the repository might rebuild the script, changing its
 
 ## Baseline and rollback review
 
-Use one run of **Preflight Guesty Activation Baseline (Read Only)** on the reviewed PR commit with expected active version `f7f21644-8fae-43ea-afef-38efaf3cd6ba`. The proposed rollback target is the exact active version captured before any promotion. The job reads deployment history before and after fetching that version's metadata. Stop if the active UUID, deployment ID, traffic split, disabled flags, required binding types, or exposed binding targets differ from the reviewed baseline. If the historical UUID no longer matches, obtain approval for a fresh read-only baseline before selecting a rollback target.
+The reviewed PR preflight remains staged. The production environment rejected a dispatch from the PR branch, and the read-only inspection on allowed `main` established `4a996889-13c9-4e63-bf73-c8a963534217` as the proposed rollback version. Verify that exact UUID again before any separately approved promotion. The proposed rollback target is the exact active version captured before any promotion. The job reads deployment history before and after fetching that version's metadata. Stop if the active UUID, deployment ID, traffic split, disabled flags, required binding types, or exposed binding targets differ from the reviewed baseline. If the historical UUID no longer matches, obtain approval for a fresh read-only baseline before selecting a rollback target.
 
 Retain the verified deployment and version evidence, script ETag digest, flag values, and binding target results with the release review. Missing target or runtime metadata needs independent review before production promotion. These reads establish metadata continuity. Source parity, secret preservation, route configuration, and the ability to perform a rollback require separate evidence.
 
