@@ -2,7 +2,7 @@ import {V2_ID,isV2Approval,assertV2Identity} from "../scripts/v2-inquiry-identit
 // Exact controlled test only. No network, database writes or production fallback.
 import {PLATER_TEST_BOOKING,TEST_BOOKING,validateControlledQuote} from "../scripts/controlled-guesty-quote.mjs";
 import {QUOTE_TEST_KEY} from "../scripts/controlled-guesty-quote-claim.mjs";
-import {CONTROLLED_REQUEST_ID,PLATER_REQUEST_ID,PROPERTY_ID,READ_QUOTE_SQL} from "../scripts/controlled-booking-record.mjs";
+import {CONTROLLED_REQUEST_ID,FRESH_PLATER_REQUEST_ID,PROPERTY_ID,READ_QUOTE_SQL} from "../scripts/controlled-booking-record.mjs";
 export const DISABLED_FLAGS=Object.freeze([
  "GUESTY_QUOTE_CREATE_TEST_ENABLED","GUESTY_QUOTE_READONLY_DIAGNOSTIC_ENABLED",
  "GUESTY_OPEN_API_AUTH_DIAGNOSTIC_ENABLED","BOOKING_REQUESTS_ENABLED","GUESTY_WEBHOOKS_ENABLED"
@@ -26,7 +26,7 @@ export function assertControlledCutoff(env,approval,now){
    throw Error("controlled_execution_cutoff");
 }
 function bookingFor(approval){
- if(isV2Approval(approval)&&V2_ID.requestId===PLATER_REQUEST_ID)
+ if(isV2Approval(approval)&&V2_ID.requestId===FRESH_PLATER_REQUEST_ID)
    return {propertyId:"109-plater",booking:PLATER_TEST_BOOKING};
  return {propertyId:PROPERTY_ID,booking:TEST_BOOKING};
 }

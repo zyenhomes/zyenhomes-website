@@ -3,24 +3,24 @@ import {freshInquiryFailureCode} from "./execute-fresh-controlled-inquiry.mjs";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {APPROVED_PLATER_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_FRESH_PLATER_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
-import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY,PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY,FRESH_PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
 
-import {PLATER_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {FRESH_PLATER_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 import {PLATER_TEST_BOOKING,TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 const dir=process.argv[2];
 const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
 const plater=receipt.mode==="plater-inquiry-worker-oauth";
-const quote=plater?APPROVED_PLATER_QUOTE:VERIFIED_FRESH_QUOTE;
+const quote=plater?APPROVED_FRESH_PLATER_QUOTE:VERIFIED_FRESH_QUOTE;
 const bundle=readFileSync(join(dir,"bundle",receipt.entry));
 const {runFreshInquirySequence}=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
 const {V2_ID}=await import(pathToFileURL(join(dir,"source","scripts","v2-inquiry-identity.mjs")));
-assert.equal(V2_ID.testKey,plater?PLATER_QUOTE_TEST_KEY:FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
+assert.equal(V2_ID.testKey,plater?FRESH_PLATER_QUOTE_TEST_KEY:FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
 const start=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START);
 const cutoff=receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE;
-for(const scenario of ["success","window already open","window too late","network","rejected","redacted","deploy","unstable","audit","restore","wrong booking","bad bundle"]){
+for(const scenario of ["success","window already open","window too late","network","rejected","redacted","pre-post stop","deploy","unstable","audit","restore","wrong booking","bad bundle"]){
  let time=scenario==="window already open"?start+19149:scenario==="window too late"?Date.parse(cutoff)-360000:start-1000,approval;
  const calls=[],failures=[];
  const args={
@@ -41,12 +41,13 @@ for(const scenario of ["success","window already open","window too late","networ
    assert.equal(new URL(url).pathname,"/internal/inquiry-test");
    assert.equal(options.method,"POST");
    approval=JSON.parse(options.body);
-   assert.equal(approval.requestId,plater?PLATER_REQUEST_ID:CONTROLLED_REQUEST_ID);
+   assert.equal(approval.requestId,plater?FRESH_PLATER_REQUEST_ID:CONTROLLED_REQUEST_ID);
    assert.equal(approval.propertyId,plater?"109-plater":"149-tyrolean");
    assert.equal(approval.listingId,(plater?PLATER_TEST_BOOKING:TEST_BOOKING).listingId);
    assert.equal(approval.quoteId,quote.quoteId);
    assert.equal(approval.quoteExpiresAt,quote.expiresAt);
    if(scenario==="network")throw Error("network");
+   if(scenario==="pre-post stop")return {status:202,json:async()=>({state:"manual_review",failureStage:"submission_window",reason:"submission_window_elapsed",auditRecorded:true,reconciled:false,retryAutomatically:false})};
    if(scenario==="rejected"||scenario==="redacted")return {status:403,json:async()=>({code:scenario==="rejected"?"NOT_AUTHORIZED":"test@example.invalid"})};
    return {status:202,json:async()=>({state:"manual_review",auditRecorded:true,reconciled:true,retryAutomatically:false})};
   },
@@ -63,12 +64,14 @@ for(const scenario of ["success","window already open","window too late","networ
   network:[["invoke_one_controlled_inquiry","controlled_invocation_uncertain_do_not_retry"]],
   rejected:[["invoke_one_controlled_inquiry","controlled_invocation_not_reconciled_do_not_retry:403:NOT_AUTHORIZED"]],
   redacted:[["invoke_one_controlled_inquiry","controlled_invocation_not_reconciled_do_not_retry:403:unclassified"]],
+  "pre-post stop":[["invoke_one_controlled_inquiry","controlled_invocation_not_reconciled_do_not_retry:202:submission_window_elapsed:submission_window"]],
   audit:[["verify_inquiry_audit","fresh_inquiry_audit_unverified"]]
  })[scenario]??[]);
  const normal=["read","deploy","stable","invoke","audit","restore","verify"];
  assert.deepEqual(calls,({
   "bad bundle":[],"wrong booking":["read"],"window too late":["read"],deploy:["read","deploy","restore","verify"],
   unstable:["read","deploy","stable","restore","verify"],network:["read","deploy","stable","invoke","restore","verify"],
+  "pre-post stop":["read","deploy","stable","invoke","restore","verify"],
   rejected:["read","deploy","stable","invoke","restore","verify"],redacted:["read","deploy","stable","invoke","restore","verify"]
  })[scenario]??normal);
 }

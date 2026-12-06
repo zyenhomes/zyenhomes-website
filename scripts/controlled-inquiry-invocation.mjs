@@ -5,7 +5,7 @@ import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
 import {DB,TARGET} from "./nonblocking-upload-preflight.mjs";
 import {EXISTING_CANDIDATE} from "./verify-nonblocking-uploaded-version.mjs";
 import {PLATER_TEST_BOOKING,TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {CONTROLLED_REQUEST_ID,PLATER_REQUEST_ID,PROPERTY_ID} from "./controlled-booking-record.mjs";
+import {CONTROLLED_REQUEST_ID,FRESH_PLATER_REQUEST_ID,PROPERTY_ID} from "./controlled-booking-record.mjs";
 import {DISABLED_FLAGS,assertControlledApproval,assertControlledCutoff} from "../cloudflare/guesty-nonblocking-controlled-guard.js";
 export const RECOVERY_VERSION="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
 export const ISOLATED_INQUIRY_URL="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev/internal/inquiry-test";
@@ -67,8 +67,8 @@ export function buildControlledApproval({record,expectedQuoteId,expectedRatePlan
  const expires=Math.min(now+300000,Date.parse(record.expiresAt),Date.parse(deadline));
  if(!(expires>now+120000))throw Error("controlled_approval_window_too_short");
  const a={approved:true,requestId,attemptId:"attempt-"+runId,claimToken:"claim-"+runId,
-   propertyId:requestId===PLATER_REQUEST_ID?"109-plater":PROPERTY_ID,checkIn:TEST_BOOKING.checkIn,checkOut:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,
-   accountId:TEST_BOOKING.accountId,listingId:requestId===PLATER_REQUEST_ID?PLATER_TEST_BOOKING.listingId:TEST_BOOKING.listingId,quoteId:record.quoteId,
+   propertyId:requestId===FRESH_PLATER_REQUEST_ID?"109-plater":PROPERTY_ID,checkIn:TEST_BOOKING.checkIn,checkOut:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,
+   accountId:TEST_BOOKING.accountId,listingId:requestId===FRESH_PLATER_REQUEST_ID?PLATER_TEST_BOOKING.listingId:TEST_BOOKING.listingId,quoteId:record.quoteId,
    quoteExpiresAt:record.expiresAt,ratePlanId:record.ratePlanId,currency:"CAD",totalCents:record.totalCents,
    guestEmail:guest?.email,guestPhone:guest?.phone,issuedAt:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString()};
  assertControlledApproval(a,now);

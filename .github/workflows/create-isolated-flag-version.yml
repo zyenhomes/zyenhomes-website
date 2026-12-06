@@ -2234,6 +2234,9 @@ jobs:
           if [[ "$APPROVAL" == RUN_ONE_PLATER_CONTROLLED_INQUIRY\ * ]]; then mode=plater-inquiry-worker-oauth; fi
           node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/fresh-inquiry-run" "$GITHUB_SHA" "$toolchain/node_modules/.bin/wrangler" "$mode"
           node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/fresh-inquiry-run"
+          if [[ "$mode" == plater-inquiry-worker-oauth ]]; then
+            node scripts/validate-plater-inquiry-bundle-offline.mjs "$RUNNER_TEMP/fresh-inquiry-run"
+          fi
       - name: Run one isolated inquiry with a durable recovery checkpoint
         env:
           APPROVAL: ${{ inputs.confirmation }}

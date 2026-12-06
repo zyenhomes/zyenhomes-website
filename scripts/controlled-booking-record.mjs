@@ -196,21 +196,22 @@ export async function openControlledBookingStore({account,token,transport}={}){
     return Object.freeze({requestId:requestId,quoteId:a.quote_id,
       ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:"CAD",totalCents:a.total_cents});
   }
+  async function verifyPlaterPreparedInquiry({guest,now=Date.now()}={},q,requestId,testKey){
+      const record=await readPreparedRecord({approvedQuoteId:q.quoteId,guest,expectedAudit:q,now},
+        testKey,{requestId,propertyId:"109-plater",booking:PLATER_TEST_BOOKING,preflightKey:testKey});
+      const audit=await query("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts WHERE request_id=?",[requestId]);
+      if(audit.results.length!==1||audit.results[0].n!==0)
+        throw Error("plater_inquiry_audit_not_empty");
+      return Object.freeze({...record,requestId:requestId,syncStatus:"pending",attemptCount:0,auditRows:0});
+  }
   return Object.freeze({
     preflight,
     readPreparedRecord,
     readFreshPreparedRecord({guest,expected=VERIFIED_FRESH_QUOTE,now=Date.now()}={}){
       return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},FRESH_BOOKING_QUOTE_TEST_KEY);
     },
-    async verifyPlaterPreparedInquiry({guest,now=Date.now()}={}){
-      const q=APPROVED_PLATER_QUOTE;
-      const record=await readPreparedRecord({approvedQuoteId:q.quoteId,guest,expectedAudit:q,now},
-        PLATER_QUOTE_TEST_KEY,{requestId:PLATER_REQUEST_ID,propertyId:"109-plater",booking:PLATER_TEST_BOOKING,preflightKey:PLATER_QUOTE_TEST_KEY});
-      const audit=await query("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts WHERE request_id=?",[PLATER_REQUEST_ID]);
-      if(audit.results.length!==1||audit.results[0].n!==0)
-        throw Error("plater_inquiry_audit_not_empty");
-      return Object.freeze({...record,requestId:PLATER_REQUEST_ID,syncStatus:"pending",attemptCount:0,auditRows:0});
-    },
+    verifyPlaterPreparedInquiry:input=>verifyPlaterPreparedInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID,PLATER_QUOTE_TEST_KEY),
+    verifyFreshPlaterPreparedInquiry:input=>verifyPlaterPreparedInquiry(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID,FRESH_PLATER_QUOTE_TEST_KEY),
     async linkFreshQuote({guest,expected=VERIFIED_FRESH_QUOTE}={}){
       const contactInfo=contact(guest,expected.quoteId);
       const status=await preflight();

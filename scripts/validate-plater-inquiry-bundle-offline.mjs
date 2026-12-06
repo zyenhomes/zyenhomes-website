@@ -4,10 +4,10 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {DatabaseSync} from "node:sqlite";
-import {APPROVED_PLATER_QUOTE as quote} from "./controlled-booking-identity.mjs";
-import {PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {APPROVED_FRESH_PLATER_QUOTE as quote,APPROVED_PLATER_QUOTE as oldQuote} from "./controlled-booking-identity.mjs";
+import {FRESH_PLATER_REQUEST_ID,PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {PLATER_TEST_BOOKING as booking} from "./controlled-guesty-quote.mjs";
-import {PLATER_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {FRESH_PLATER_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 
 const dir=process.argv[2];
 const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
@@ -21,7 +21,7 @@ const now=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START)+1000;
 const guest={email:"test@example.invalid",phone:"+14165550100"};
 const approval=buildControlledApproval({
  record:quote,expectedQuoteId:quote.quoteId,expectedRatePlanId:quote.ratePlanId,expectedTotalCents:quote.totalCents,
- requestId:PLATER_REQUEST_ID,guest,runId:"123",deadline:receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE,now
+ requestId:FRESH_PLATER_REQUEST_ID,guest,runId:"123",deadline:receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE,now
 });
 const migrationPaths=["migrations/0001_booking_requests.sql","migrations/0003_booking_request_guesty_quote_id.sql",
  "migrations/0004_guesty_inquiry_sync_claims.sql","migrations/0005_booking_request_idempotency.sql",
@@ -34,10 +34,10 @@ function seed(sqlite){
  for(const path of migrationPaths)sqlite.exec(readFileSync(join(dir,"source","cloudflare",path),"utf8"));
  sqlite.prepare(`INSERT INTO booking_requests (request_id,property_id,guest_name,guest_email,guest_phone,check_in,
   check_out,guests,quote_total_cents,guesty_quote_id) VALUES (?,'109-plater','Zyen Test',?,?,?,?,?,?,?)`)
-  .run(PLATER_REQUEST_ID,guest.email,guest.phone,booking.checkIn,booking.checkOut,booking.guests,quote.totalCents,quote.quoteId);
+  .run(FRESH_PLATER_REQUEST_ID,guest.email,guest.phone,booking.checkIn,booking.checkOut,booking.guests,quote.totalCents,quote.quoteId);
  sqlite.prepare(`INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,
   rate_plan_id,currency,total_cents) VALUES (?,?,?,'verified',?,?,?,?,?)`)
-  .run(PLATER_QUOTE_TEST_KEY,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,quote.ratePlanId,
+  .run(FRESH_PLATER_QUOTE_TEST_KEY,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,quote.ratePlanId,
    quote.currency,quote.totalCents);
 }
 function d1(sqlite){
@@ -66,14 +66,14 @@ function d1(sqlite){
   }
  };
 }
-function request(token=ingressToken){
+function request(token=ingressToken,body=approval){
  return new Request(ingress,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
-  body:JSON.stringify(approval)});
+  body:JSON.stringify(body)});
 }
 const realFetch=globalThis.fetch,realNow=Date.now;
 try{
  Date.now=()=>now;
- for(const scenario of ["verified","upstream_503","lost_response"]){
+ for(const scenario of ["verified","quote_mismatch","upstream_503","lost_response"]){
   const sqlite=new DatabaseSync(":memory:");
   try{
    seed(sqlite);
@@ -83,7 +83,7 @@ try{
     assert.equal(target.origin,endpoint);
     calls.push([options.method,target.pathname]);
     if(target.pathname==="/oauth2/token")return Response.json({access_token:"fixture-token",expires_in:3600});
-    if(target.pathname.endsWith("/"+quote.quoteId))return Response.json(fixture);
+    if(target.pathname.endsWith("/"+quote.quoteId))return Response.json(scenario==="quote_mismatch"?{...fixture,guestsCount:7}:fixture);
     if(target.pathname==="/v1/reservations-v3/quote"){
      const body=JSON.parse(options.body);
      assert.equal(options.method,"POST");
@@ -104,9 +104,21 @@ try{
    const env={...receipt.flags,ISOLATED_BOOKING_DB:d1(sqlite),GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN:ingressToken,
     GUESTY_OPEN_API_CLIENT_ID:"fixture-client",GUESTY_OPEN_API_CLIENT_SECRET:"fixture-secret"};
    assert.equal((await worker.fetch(request("wrong-token"),env)).status,401);
+   const oldApproval={...approval,requestId:PLATER_REQUEST_ID,quoteId:oldQuote.quoteId,
+    quoteExpiresAt:oldQuote.expiresAt,totalCents:oldQuote.totalCents};
+   assert.equal((await worker.fetch(request(ingressToken,oldApproval),env)).status,403);
    assert.deepEqual(calls,[]);
    const response=await worker.fetch(request(),env);
    const result=await response.json();
+   if(scenario==="quote_mismatch"){
+    assert.equal(response.status,403);
+    assert.equal(result.failureStage,"quote_read");
+    assert.equal(result.retryAutomatically,false);
+    assert.deepEqual(calls,[["POST","/oauth2/token"],["GET","/v1/quotes/"+quote.quoteId]]);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts").get().n,0);
+    assert.equal(sqlite.prepare("SELECT guesty_sync_attempt_count AS n FROM booking_requests").get().n,0);
+    continue;
+   }
    const verified=scenario==="verified";
    const outcome=verified?"manual_review":"uncertain";
    const reason=verified?null:scenario==="upstream_503"?"submission_upstream_5xx":"submission_transport_failed";
@@ -131,4 +143,4 @@ try{
  globalThis.fetch=realFetch;
  Date.now=realNow;
 }
-console.log("PASS: compiled Plater Worker authenticates, claims once, verifies a matching inquiry and blocks replay after ambiguous outcomes");
+console.log("PASS: compiled Plater Worker authenticates, claims once, verifies a matching inquiry, rejects the original approval, and performs no inquiry POST after a rejected quote read");

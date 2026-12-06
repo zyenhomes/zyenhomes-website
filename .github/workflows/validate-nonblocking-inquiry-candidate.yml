@@ -107,3 +107,20 @@ jobs:
           node scripts/validate-nonblocking-activation-artifact.mjs
           node scripts/validate-nonblocking-activation-version-only.mjs
           node scripts/validate-nonblocking-activation-deployment.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Build and test the pinned 109 Plater inquiry offline
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          toolchain="$RUNNER_TEMP/plater-offline-toolchain"
+          mkdir "$toolchain"
+          npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          build="$RUNNER_TEMP/plater-offline-build"
+          node scripts/build-v2-local.mjs build "$PWD" "$build" "$(git rev-parse HEAD)" "$toolchain/node_modules/.bin/wrangler" plater-inquiry-worker-oauth
+          node scripts/validate-fresh-inquiry-sequence.mjs "$build"
+          node scripts/validate-plater-inquiry-bundle-offline.mjs "$build"
