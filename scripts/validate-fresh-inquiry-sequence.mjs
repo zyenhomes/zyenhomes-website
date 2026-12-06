@@ -76,6 +76,7 @@ console.log("PASS: rebuilt quote artifact, one invocation, audit, rollback and f
 
 if(plater){
  const {createIsolatedRuntime}=await import(pathToFileURL(join(dir,"source","cloudflare","guesty-nonblocking-runtime-candidate.js")));
+ const {quoteReadUrl}=await import(pathToFileURL(join(dir,"source","cloudflare","guesty-controlled-quote-read.js")));
  const now=Date.now;
  Date.now=()=>start;
  try{
@@ -88,9 +89,8 @@ if(plater){
     createdAt:new Date(start-1000).toISOString(),expiresAt:quote.expiresAt,
     rates:{ratePlans:[{ratePlan:{_id:quote.ratePlanId,money:{currency:quote.currency,invoiceItems:[{amount:quote.totalCents/100}]}}}]}};
    const runtime=createIsolatedRuntime(env,async(url,options)=>{
-    requests.push(options.method);
+    requests.push([options.method,url]);
     if(options.method==="POST")return new Response(JSON.stringify({access_token:"fixture-token",expires_in:3600}));
-    assert.ok(url.endsWith("/"+quote.quoteId));
     return new Response(JSON.stringify(fixture));
    });
    assert.ok(runtime);
@@ -98,7 +98,7 @@ if(plater){
     assert.equal((await runtime.readQuote(quote.quoteId,quote)).status,"valid");
    else
     await assert.rejects(()=>runtime.readQuote(quote.quoteId,quote),/quote_read_identity_listing_invalid/);
-   assert.deepEqual(requests,["POST","GET"]);
+   assert.deepEqual(requests,[["POST","https://open-api.guesty.com/oauth2/token"],["GET",quoteReadUrl(quote.quoteId)]]);
   }
  }finally{
   Date.now=now;
