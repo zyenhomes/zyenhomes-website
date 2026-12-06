@@ -73,3 +73,35 @@ for(const scenario of ["success","window already open","window too late","networ
  })[scenario]??normal);
 }
 console.log("PASS: rebuilt quote artifact, one invocation, audit, rollback and fail-closed cases");
+
+if(plater){
+ const {createIsolatedRuntime}=await import(pathToFileURL(join(dir,"source","cloudflare","guesty-nonblocking-runtime-candidate.js")));
+ const now=Date.now;
+ Date.now=()=>start;
+ try{
+  const env={...receipt.flags,ISOLATED_BOOKING_DB:{prepare(){assert.fail("unexpected D1 request")},batch(){assert.fail("unexpected D1 write")}},
+   GUESTY_OPEN_API_CLIENT_ID:"offline-client",GUESTY_OPEN_API_CLIENT_SECRET:"offline-secret"};
+  for(const booking of [PLATER_TEST_BOOKING,TEST_BOOKING]){
+   const requests=[];
+   const fixture={_id:quote.quoteId,accountId:booking.accountId,unitTypeId:booking.listingId,
+    checkInDateLocalized:booking.checkIn,checkOutDateLocalized:booking.checkOut,guestsCount:booking.guests,
+    createdAt:new Date(start-1000).toISOString(),expiresAt:quote.expiresAt,
+    rates:{ratePlans:[{ratePlan:{_id:quote.ratePlanId,money:{currency:quote.currency,invoiceItems:[{amount:quote.totalCents/100}]}}}]}};
+   const runtime=createIsolatedRuntime(env,async(url,options)=>{
+    requests.push(options.method);
+    if(options.method==="POST")return new Response(JSON.stringify({access_token:"fixture-token",expires_in:3600}));
+    assert.ok(url.endsWith("/"+quote.quoteId));
+    return new Response(JSON.stringify(fixture));
+   });
+   assert.ok(runtime);
+   if(booking===PLATER_TEST_BOOKING)
+    assert.equal((await runtime.readQuote(quote.quoteId,quote)).status,"valid");
+   else
+    await assert.rejects(()=>runtime.readQuote(quote.quoteId,quote),/quote_read_identity_listing_invalid/);
+   assert.deepEqual(requests,["POST","GET"]);
+  }
+ }finally{
+  Date.now=now;
+ }
+ console.log("PASS: staged Plater Worker reads the pinned quote and rejects a Tyrolean listing");
+}
