@@ -3,7 +3,8 @@
 Status: **BLOCKED — no production version creation or activation authorized.**
 
 ## Established evidence
-- The active production Worker version is `f7f21644-8fae-43ea-afef-38efaf3cd6ba` (recheck immediately before any future action).
+- Proposed rollback version: `4a996889-13c9-4e63-bf73-c8a963534217`. Cloudflare Deployments showed it as the sole active version, and [read-only binding inspection #3](https://github.com/zyenhomes/zyenhomes-website/actions/runs/47612181511) confirmed 100% traffic, both flags disabled, required binding types, and matching visible D1 and KV targets. [Rate limiter inspection](https://github.com/zyenhomes/zyenhomes-website/actions/runs/47614139176) matched namespace `1001`, limit `10`, and period `60` seconds. [Active artifact metadata inspection](https://github.com/zyenhomes/zyenhomes-website/actions/runs/47614152719) confirmed that the script ETag and compatibility date are available, and that compatibility flags were unavailable in that response. Both runs reconfirmed 100% traffic on the same version. Source-code parity and secret preservation remain unverified. No rollback is authorized or has been executed.
+- An earlier verified active production Worker version was `f7f21644-8fae-43ea-afef-38efaf3cd6ba` (recheck immediately before any future action).
 - The active version had 100% traffic, required binding names, `BOOKING_REQUESTS_ENABLED=false`, and `GUESTY_WEBHOOKS_ENABLED=false` at the last read-only inspection.
 - The active version's `resources.script.etag` is available through the Cloudflare version metadata API.
 - The isolated test created an **undeployed** version and retained baseline binding names/types; it used **synthetic test code**, not the production executable.
@@ -30,3 +31,19 @@ A version-only upload from the repository might rebuild the script, changing its
 - `scripts/compare-guesty-worker-script-etags-readonly.mjs` (requires two existing version UUIDs; not a build-parity test)
 - `scripts/preflight-guesty-activation-baseline-readonly.mjs`
 - `scripts/preflight-guesty-production-upload-offline.mjs`
+
+## Baseline and rollback review
+
+The reviewed PR preflight remains staged. The production environment rejected a dispatch from the PR branch, and the read-only inspection on allowed `main` established `4a996889-13c9-4e63-bf73-c8a963534217` as the proposed rollback version. Verify that exact UUID again before any separately approved promotion. The proposed rollback target is the exact active version captured before any promotion. The job reads deployment history before and after fetching that version's metadata. Stop if the active UUID, deployment ID, traffic split, disabled flags, required binding types, or exposed binding targets differ from the reviewed baseline. If the historical UUID no longer matches, obtain approval for a fresh read-only baseline before selecting a rollback target.
+
+Retain the verified deployment and version evidence, script ETag digest, flag values, and binding target results with the release review. Missing target or runtime metadata needs independent review before production promotion. These reads establish metadata continuity. Source parity, secret preservation, route configuration, and the ability to perform a rollback require separate evidence.
+
+For an authorized rollback, first verify the exact version currently serving traffic and the pinned rollback version. Promote the reviewed rollback version at 100% through an explicitly approved version deployment. Then independently confirm the exact active version and 100% allocation, compare the ETag digest and binding metadata, and verify the approved post-rollback settings and runtime checks. If the current traffic differs from the reviewed state or the rollback result is ambiguous, stop mutation and inspect metadata. No automatic retry. A production rollback is a separate approval from this read-only review.
+
+## Exact-version artifact read
+
+The staged **Inspect Exact Production Worker Modules (Read Only)** workflow makes one GET to Cloudflare's version endpoint with `include=modules`, pinned to `4a996889-13c9-4e63-bf73-c8a963534217`. It requires an exact reviewed `main` commit input and the existing protected production environment. The open PR is an offline review location. A separate decision is needed to land the read-only workflow on an allowed branch before any dispatch.
+
+There is currently no independently rebuilt, verified repository artifact for this production version. The protected workflow therefore reports parity as unverified. The comparison routine accepts a separately reviewed manifest with the baseline Worker/version, exact build commit, entry module, and one SHA-256 digest per module. Match requires equal entry modules and the same complete set of module names and digests. Source bytes and digests stay in process memory and are excluded from workflow output.
+
+The read reports secret binding names and types only. Cloudflare documents exact-version inheritance through `inherit` bindings with an explicit `version_id` on the version endpoint. This describes the mechanism without proving that an actual candidate inherited any secret. No candidate creation or activation is included.

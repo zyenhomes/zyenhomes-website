@@ -3,29 +3,2279 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: Type CREATE_ONE_ISOLATED_FLAG_VERSION to authorize one undeployed test Worker version
+        description: "BUILD_CORRECTED_RESTRICTED_BUNDLE commit startUTC cutoffUTC, VERIFY_PREPARED_CONTROLLED_INQUIRY, VERIFY_EXISTING_CONTROLLED_QUOTE, PREPARE_ONE_CONTROLLED_BOOKING followed by approved commit SHA and quote ID, VERIFY_ISOLATED_CODE_PROVENANCE, VERIFY_ISOLATED_CLOUDFLARE_BASELINE, VERIFY_GUESTY_ACCOUNT_IDENTITY, VERIFY_DISABLED_RUNTIME_V2, VERIFY_UPLOADED_ISOLATED_VERSION, RESTORE_DISABLED_ISOLATED_RUNTIME, or DEPLOY_ONE_DISABLED_ISOLATED_VERSION followed by the approved commit SHA and candidate version ID"
         required: true
         type: string
-permissions:
-  contents: read
-concurrency:
-  group: zyenhomes-isolated-flag-version
-  cancel-in-progress: false
+permissions: {}
 jobs:
-  create:
-    if: ${{ inputs.confirmation == 'CREATE_ONE_ISOLATED_FLAG_VERSION' }}
+  inspect_isolated_baseline:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_ISOLATED_CLOUDFLARE_BASELINE' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     environment: guesty-webhook-activation
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save wrangler@4
-      - name: Create one isolated undeployed test version
+      - name: Inspect isolated Cloudflare baseline (GET only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/inspect-nonblocking-isolated-target.mjs
+  verify:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_DISABLED_RUNTIME_V2' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    steps:
+      - name: Verify active version and disabled runtime
+        env:
+          CF_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,json,re,urllib.request,urllib.error
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def request(url,method="GET",headers=None):
+              label=("Cloudflare API" if headers else "Worker")+" "+method+" "+url.rsplit("/",1)[-1]
+              req=urllib.request.Request(url,method=method,headers={"User-Agent":"ZyenHomes-Runtime-Smoke/1.0","Accept":"application/json",**(headers or {})},data=b"" if method=="POST" else None)
+              try:
+                  response=opener.open(req,timeout=15)
+              except urllib.error.HTTPError as e:
+                  response=e
+              with response as r:
+                  status=r.code
+                  kind=r.headers.get_content_type()
+                  raw=r.read(65537)
+                  print(f"{label}: HTTP {status}; content type {kind}; bytes {len(raw)}",flush=True)
+                  if len(raw)>65536: raise SystemExit("Response too large")
+                  try: payload=json.loads(raw)
+                  except (ValueError,UnicodeError): raise SystemExit("Non-JSON response; stopping safely")
+                  return status,payload
+          account=os.environ["CF_ACCOUNT"]
+          assert re.fullmatch(r"[a-fA-F0-9]{32}",account)
+          api="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/zyenhomes-guesty-auth-test-isolated2"
+          headers={"Authorization":"Bearer "+os.environ["CF_TOKEN"]}
+          candidate="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff"
+          def traffic():
+              status,j=request(api+"/deployments",headers=headers)
+              assert status==200 and j["success"] is True
+              rows=j["result"]
+              if isinstance(rows,dict): rows=rows["deployments"]
+              versions=max(rows,key=lambda x:x["created_on"])["versions"]
+              assert len(versions)==1 and versions[0]["version_id"]==candidate and versions[0]["percentage"]==100
+          traffic()
+          status,j=request(api+"/versions/"+candidate,headers=headers)
+          assert status==200 and j["success"] is True
+          bindings={b["name"]:b for b in j["result"]["resources"]["bindings"]}
+          assert bindings["GUESTY_ISOLATED_INQUIRY_TEST_ENABLED"]["text"]=="false"
+          print("PASS: exact active candidate at 100% and inquiry flag disabled")
+          base="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev"
+          assert request(base+"/")== (200,{"status":"running","mode":"isolated_candidate","liveWritesEnabled":False,"databaseWritesEnabled":False})
+          assert request(base+"/internal/inquiry-test")== (403,{"success":False,"code":"ISOLATED_WRITES_DISABLED"})
+          assert request(base+"/internal/inquiry-test","POST")== (403,{"success":False,"code":"LIVE_TEST_DISABLED"})
+          traffic()
+          print("PASS: root status, GET rejection, empty POST rejection, unchanged active traffic")
+          PY
+  upload:
+    # The single authorized upload has already created a version. Do not retry.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify explicit commit approval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = "workflow_dispatch"
+          test "$GITHUB_REF" = "refs/heads/fast-track/nonblocking-inquiry"
+          test "$GITHUB_RUN_ATTEMPT" = "1"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVAL" = "UPLOAD_ONE_DISABLED_ISOLATED_VERSION $GITHUB_SHA"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Offline regression tests
+        run: |
+          node scripts/validate-nonblocking-upload-preflight.mjs
+          node scripts/validate-nonblocking-version-upload.mjs
+
+      - name: Install pinned Wrangler
+        run: npm install --ignore-scripts --no-save --no-package-lock wrangler@4.168.0
+
+      - name: Recheck remote disabled baseline (GET only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/inspect-nonblocking-isolated-target.mjs
+
+      - name: Upload exactly one disabled isolated version
         env:
           TEST_CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_COMMIT: ${{ github.sha }}
+          APPROVED_ACTIVE_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff
+          APPROVED_LATEST_VERSION: 2bf8a5a4-256f-4a90-bfb7-ca287200f4ff
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/nonblocking-version-upload.mjs
+  verify_uploaded:
+    # GET-only inspection of the existing candidate; no upload or deployment.
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_UPLOADED_ISOLATED_VERSION' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify uploaded candidate without deployment
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+  verify_code_provenance:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_ISOLATED_CODE_PROVENANCE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify existing inactive candidate and recovery bindings
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          path: approved-upload-source
+          persist-credentials: false
+      - name: Rebuild approved upload source without credentials or upload
+        working-directory: approved-upload-source
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "49e7065f33e9d16c4c41b8bdb3924c09f02f27df"
+          bash "$GITHUB_WORKSPACE/scripts/rebuild-isolated-provenance.sh"
+      - name: Compare exact uploaded code module (GET only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          PROOF_SOURCE_COMMIT: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          PROOF_BUNDLE_DIR: ${{ runner.temp }}/isolated-provenance-bundle
+        run: node scripts/verify-isolated-code-provenance.mjs
+  deploy_isolated:
+    # Historical operation; no mutation authorized for corrected build.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify explicit deployment approval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-isolated-deployment.mjs
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Offline safety regression tests
+        run: |
+          node scripts/validate-nonblocking-isolated-worker.mjs
+          node scripts/validate-nonblocking-upload-preflight.mjs
+          node scripts/validate-nonblocking-version-upload.mjs
+          node scripts/validate-nonblocking-controlled-invocation.mjs
+
+      - name: Verify candidate before deployment
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+
+      - uses: actions/checkout@v4
+        with:
+          ref: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          path: approved-upload-source
+          persist-credentials: false
+      - name: Rebuild approved upload source without credentials or upload
+        working-directory: approved-upload-source
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "49e7065f33e9d16c4c41b8bdb3924c09f02f27df"
+          bash "$GITHUB_WORKSPACE/scripts/rebuild-isolated-provenance.sh"
+      - name: Compare exact uploaded code module (GET only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          PROOF_SOURCE_COMMIT: 49e7065f33e9d16c4c41b8bdb3924c09f02f27df
+          PROOF_BUNDLE_DIR: ${{ runner.temp }}/isolated-provenance-bundle
+        run: node scripts/verify-isolated-code-provenance.mjs
+      - name: Recheck inactive candidate and recovery immediately before deployment
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Deploy exact existing isolated candidate
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          WRANGLER_SEND_METRICS: 'false'
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-isolated-deployment.mjs
+          "$RUNNER_TEMP/isolated-provenance-toolchain/node_modules/.bin/wrangler" versions deploy \
+            673b1e7d-f603-4c4f-9564-c9901cc03717@100% \
+            --name zyenhomes-guesty-auth-test-isolated2 \
+            --config cloudflare/wrangler.nonblocking-controlled-test.toml \
+            --yes
+      - name: Verify exact deployment and disabled safety flags
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {FLAGS,DB,TARGET,verifyCandidate} from "./scripts/nonblocking-upload-preflight.mjs";
+
+          const candidate="673b1e7d-f603-4c4f-9564-c9901cc03717";
+          const rollback="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token=process.env.CLOUDFLARE_API_TOKEN;
+          assert.match(account,/^[a-f0-9]{32}$/i);
+          assert.ok(token);
+
+          const root="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/"+TARGET;
+
+          async function get(path){
+            const r=await fetch(root+path,{
+              method:"GET",
+              redirect:"error",
+              signal:AbortSignal.timeout(15000),
+              headers:{Authorization:"Bearer "+token}
+            });
+            assert.ok(r.ok);
+            const j=await r.json();
+            assert.equal(j.success,true);
+            return j.result;
+          }
+
+          const d=await get("/deployments");
+          const rows=Array.isArray(d)?d:d.deployments;
+          const latest=[...rows].sort((a,b)=>Date.parse(b.created_on)-Date.parse(a.created_on))[0];
+
+          assert.equal(latest.versions.length,1);
+          assert.equal(latest.versions[0].version_id,candidate);
+          assert.equal(latest.versions[0].percentage,100);
+
+          const version=await get("/versions/"+candidate);
+          const bindings=version.resources.bindings;
+          const databases=bindings.filter(b=>b.type==="d1");
+
+          assert.equal(databases.length,1);
+          assert.equal(databases[0].name,"ISOLATED_BOOKING_DB");
+          assert.equal(databases[0].id,DB);
+
+          for(const [name,value] of Object.entries(FLAGS)){
+            const binding=bindings.find(b=>b.name===name);
+            assert.equal(binding?.type,"plain_text");
+            assert.equal(binding?.text,value);
+          }
+
+          const previous=await get("/versions/"+rollback);
+          assert.equal(previous.id,rollback);
+          verifyCandidate(previous.resources.bindings,bindings);
+          for(const [name,value] of Object.entries(FLAGS)){
+            const binding=previous.resources.bindings.find(b=>b.name===name);
+            assert.equal(binding?.type,"plain_text");
+            assert.equal(binding?.text,value);
+          }
+          const recoveryDb=previous.resources.bindings.filter(b=>b.type==="d1");
+          assert.equal(recoveryDb.length,1);
+          assert.equal(recoveryDb[0].name,"ISOLATED_BOOKING_DB");
+          assert.equal(recoveryDb[0].id,DB);
+
+          console.log("PASS: exact isolated candidate at 100%");
+          console.log("PASS: isolated database and disabled safety flags");
+          console.log("PASS: rollback version retained");
+          JS
+      - name: Verify disabled runtime
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+
+          const base="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev";
+
+          const root=await fetch(base+"/",{
+            method:"GET",
+            redirect:"error",
+            signal:AbortSignal.timeout(15000)
+          });
+
+          assert.equal(root.status,200);
+          const status=await root.json();
+
+          assert.equal(status.mode,"isolated_candidate");
+          assert.equal(status.liveWritesEnabled,false);
+          assert.equal(status.databaseWritesEnabled,false);
+
+          const blocked=await fetch(base+"/internal/inquiry-test",{
+            method:"GET",
+            redirect:"error",
+            signal:AbortSignal.timeout(15000)
+          });
+
+          assert.equal(blocked.status,403);
+          assert.equal((await blocked.json()).code,"ISOLATED_WRITES_DISABLED");
+
+          console.log("PASS: isolated runtime running");
+          console.log("PASS: live and database writes disabled");
+          console.log("PASS: inquiry route rejects GET requests");
+          JS
+  restore_disabled:
+    # Historical operation; no mutation authorized for corrected build.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install pinned Wrangler
+        run: npm install --no-save --no-package-lock wrangler@4.168.0
+
+      - name: Verify recovery version safety
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {FLAGS,DB,TARGET} from "./scripts/nonblocking-upload-preflight.mjs";
+
+          const version="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token=process.env.CLOUDFLARE_API_TOKEN;
+
+          assert.match(account,/^[a-f0-9]{32}$/i);
+          assert.ok(token);
+
+          const url="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/"+TARGET+"/versions/"+version;
+
+          const response=await fetch(url,{
+            method:"GET",
+            redirect:"error",
+            signal:AbortSignal.timeout(15000),
+            headers:{Authorization:"Bearer "+token}
+          });
+
+          assert.ok(response.ok);
+          const payload=await response.json();
+          assert.equal(payload.success,true);
+          assert.equal(payload.result.id,version);
+
+          const bindings=payload.result.resources.bindings;
+          const databases=bindings.filter(b=>b.type==="d1");
+
+          assert.equal(databases.length,1);
+          assert.equal(databases[0].name,"ISOLATED_BOOKING_DB");
+          assert.equal(databases[0].id,DB);
+
+          for(const [name,value] of Object.entries(FLAGS)){
+            const binding=bindings.find(b=>b.name===name);
+            assert.equal(binding?.type,"plain_text");
+            assert.equal(binding?.text,value);
+          }
+
+          console.log("PASS: recovery version safety verified");
+          JS
+      - name: Restore known disabled isolated version
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          ./node_modules/.bin/wrangler versions deploy \
+            2bf8a5a4-256f-4a90-bfb7-ca287200f4ff@100% \
+            --name zyenhomes-guesty-auth-test-isolated2 \
+            --config cloudflare/wrangler.nonblocking-isolated-review.toml \
+            --yes
+      - name: Verify disabled runtime restored
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {TARGET} from "./scripts/nonblocking-upload-preflight.mjs";
+
+          const version="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
+          const account=process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token=process.env.CLOUDFLARE_API_TOKEN;
+
+          assert.match(account,/^[a-f0-9]{32}$/i);
+          assert.ok(token);
+
+          const url="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/scripts/"+TARGET+"/deployments";
+
+          const response=await fetch(url,{
+            method:"GET",
+            redirect:"error",
+            signal:AbortSignal.timeout(15000),
+            headers:{Authorization:"Bearer "+token}
+          });
+
+          assert.ok(response.ok);
+          const payload=await response.json();
+          assert.equal(payload.success,true);
+
+          const rows=Array.isArray(payload.result)?payload.result:payload.result.deployments;
+          const latest=[...rows].sort((a,b)=>Date.parse(b.created_on)-Date.parse(a.created_on))[0];
+
+          assert.equal(latest.versions.length,1);
+          assert.equal(latest.versions[0].version_id,version);
+          assert.equal(latest.versions[0].percentage,100);
+
+          const base="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev";
+          const root=await fetch(base+"/",{
+            redirect:"error",
+            signal:AbortSignal.timeout(15000)
+          });
+
+          assert.equal(root.status,200);
+          const status=await root.json();
+          assert.equal(status.mode,"isolated_candidate");
+          assert.equal(status.liveWritesEnabled,false);
+          assert.equal(status.databaseWritesEnabled,false);
+
+          console.log("PASS: disabled recovery version restored at 100%");
+          console.log("PASS: live and database writes disabled");
+          JS
+  verify_guesty_identity:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_GUESTY_ACCOUNT_IDENTITY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify Guesty listing and account identity
+        env:
+          GUESTY_OPEN_API_AUTH_ENABLED: "true"
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          node --experimental-default-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
+
+          const auth=await requestGuestyOpenApiToken({
+            env:process.env,
+            transport:(url,options)=>fetch(url,{
+              ...options,
+              redirect:"error",
+              signal:AbortSignal.timeout(15000)
+            })
+          });
+
+          if(!auth.ok)throw Error("Guesty authentication failed: "+auth.reason);
+
+          const listingId="6abf9b85caf2480012c82479";
+
+          const response=await fetch(
+            "https://open-api.guesty.com/v1/listings?ids="+listingId+"&fields=_id%20accountId",
+            {
+              method:"GET",
+              redirect:"error",
+              signal:AbortSignal.timeout(15000),
+              headers:{
+                Authorization:"Bearer "+auth.accessToken,
+                Accept:"application/json"
+              }
+            }
+          );
+
+          if(!response.ok)throw Error("Listing retrieval failed: HTTP "+response.status);
+
+          const payload=await response.json();
+          assert.ok(Array.isArray(payload.results));
+          assert.equal(payload.results.length,1);
+          const listing=payload.results[0];
+
+          assert.equal(listing._id,listingId);
+          assert.match(listing.accountId,/^[a-f0-9]{24}$/i);
+
+          console.log("PASS: exact Guesty listing verified");
+          console.log("Listing ID: "+listingId);
+          console.log("Guesty account ID: "+listing.accountId);
+          JS
+  create_controlled_quote:
+    # Existing quote verified. No further quote creation authorized.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify explicit quote approval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-quote.mjs
+
+
+      - name: Validate controlled quote safety offline
+        run: |
+          node scripts/validate-controlled-guesty-quote-offline.mjs
+          node scripts/validate-controlled-guesty-quote-claim-offline.mjs
+          node scripts/validate-controlled-booking-record-offline.mjs
+
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+
+      - name: Create one controlled Guesty quote
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GUESTY_OPEN_API_AUTH_ENABLED: "true"
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-quote.mjs
+          node --experimental-default-type=module <<'JS'
+          import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
+          import {createIsolatedQuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+
+          const bookingStore=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,
+            token:process.env.CLOUDFLARE_API_TOKEN,
+            transport:fetch
+          });
+          const preflight=await bookingStore.preflight();
+          if(preflight.quoteAttempts!==0||preflight.bookingRecords!==0)
+            throw Error("controlled_quote_preflight_not_empty");
+
+          const store=await createIsolatedQuoteStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,
+            token:process.env.CLOUDFLARE_API_TOKEN,
+            transport:fetch
+          });
+          const quote=await runClaimedControlledQuote({
+            store,runId:process.env.GITHUB_RUN_ID,commitSha:process.env.GITHUB_SHA,
+            authenticate:()=>requestGuestyOpenApiToken({
+              env:process.env,
+              transport:(url,options)=>fetch(url,{
+                ...options,redirect:"error",signal:AbortSignal.timeout(15000)
+              })
+            }),
+            transport:fetch
+          });
+
+          console.log("PASS: controlled quote identity and pricing verified");
+          console.log("Quote ID: "+quote.quoteId);
+          console.log("Expires: "+quote.expiresAt);
+          console.log("Rate plan ID: "+quote.ratePlanId);
+          console.log("Currency: "+quote.currency);
+          console.log("Total cents: "+quote.totalCents);
+          console.log("Total CAD: "+(quote.totalCents/100).toFixed(2));
+          console.log("Invoice breakdown (CAD cents; labels require manual review): "+JSON.stringify(quote.invoiceBreakdown));
+          JS
+  create_replacement_controlled_quote:
+    # Disabled pending explicit live approval for the replacement quote only.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_REPLACEMENT_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify explicit replacement quote approval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-quote.mjs --replacement
+
+
+      - name: Validate controlled quote safety offline
+        run: |
+          node scripts/validate-controlled-guesty-quote-offline.mjs
+          node scripts/validate-controlled-guesty-quote-claim-offline.mjs
+          node scripts/validate-controlled-booking-record-offline.mjs
+
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+
+      - name: Create one replacement controlled Guesty quote
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GUESTY_OPEN_API_AUTH_ENABLED: "true"
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-quote.mjs --replacement
+          node --experimental-default-type=module <<'JS'
+          import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
+          import {createIsolatedPostRun130QuoteStore,runClaimedControlledQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+
+          const bookingStore=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,
+            token:process.env.CLOUDFLARE_API_TOKEN,
+            transport:fetch
+          });
+          const preflight=await bookingStore.preflight();
+          if(preflight.quoteAttempts!==1||preflight.bookingRecords!==1)
+            throw Error("replacement_quote_preflight_invalid");
+
+          const store=await createIsolatedPostRun130QuoteStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,
+            token:process.env.CLOUDFLARE_API_TOKEN,
+            transport:fetch
+          },{githubToken:process.env.GITHUB_TOKEN,githubTransport:fetch});
+          const quote=await runClaimedControlledQuote({
+            store,runId:process.env.GITHUB_RUN_ID,commitSha:process.env.GITHUB_SHA,
+            authenticate:()=>requestGuestyOpenApiToken({
+              env:process.env,
+              transport:(url,options)=>fetch(url,{
+                ...options,redirect:"error",signal:AbortSignal.timeout(15000)
+              })
+            }),
+            transport:fetch
+          });
+
+          console.log("PASS: replacement controlled quote identity and pricing verified");
+          console.log("Quote ID: "+quote.quoteId);
+          console.log("Expires: "+quote.expiresAt);
+          console.log("Rate plan ID: "+quote.ratePlanId);
+          console.log("Currency: "+quote.currency);
+          console.log("Total cents: "+quote.totalCents);
+          console.log("Total CAD: "+(quote.totalCents/100).toFixed(2));
+          console.log("Invoice breakdown (CAD cents; labels require manual review): "+JSON.stringify(quote.invoiceBreakdown));
+          JS
+  create_plater_controlled_quote:
+    # Disabled pending explicit approval for one fresh 109 Plater quote after run #140.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_PLATER_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify explicit 109 Plater quote approval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-quote.mjs --plater
+
+
+      - name: Validate controlled quote safety offline
+        run: |
+          node scripts/validate-controlled-guesty-quote-offline.mjs
+          node scripts/validate-controlled-guesty-quote-claim-offline.mjs
+          node scripts/validate-controlled-booking-record-offline.mjs
+
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+
+      - name: Create one 109 Plater controlled Guesty quote
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GUESTY_OPEN_API_AUTH_ENABLED: "true"
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-quote.mjs --plater
+          node --experimental-default-type=module <<'JS'
+          import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
+          import {runClaimedFreshPlaterQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
+
+          const quote=await runClaimedFreshPlaterQuote({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,
+            token:process.env.CLOUDFLARE_API_TOKEN,
+            runId:process.env.GITHUB_RUN_ID,commitSha:process.env.GITHUB_SHA,
+            authenticate:()=>requestGuestyOpenApiToken({
+              env:process.env,
+              transport:(url,options)=>fetch(url,{
+                ...options,redirect:"error",signal:AbortSignal.timeout(15000)
+              })
+            }),
+            transport:fetch
+          });
+
+          console.log("PASS: 109 Plater controlled quote identity and pricing verified");
+          console.log("Quote ID: "+quote.quoteId);
+          console.log("Expires: "+quote.expiresAt);
+          console.log("Rate plan ID: "+quote.ratePlanId);
+          console.log("Currency: "+quote.currency);
+          console.log("Total cents: "+quote.totalCents);
+          console.log("Total CAD: "+(quote.totalCents/100).toFixed(2));
+          console.log("Invoice breakdown (CAD cents; labels require manual review): "+JSON.stringify(quote.invoiceBreakdown));
+          JS
+  inspect_replacement_quote_claim:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'VERIFY_REPLACEMENT_QUOTE_CLAIM ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the read-only diagnostic offline
+        run: node scripts/validate-controlled-guesty-quote-claim-offline.mjs
+      - name: Inspect replacement quote claim guards (read only)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {createIsolatedReplacementQuoteStore} from "./scripts/controlled-guesty-quote-claim.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||process.env.APPROVAL!=="VERIFY_REPLACEMENT_QUOTE_CLAIM "+head)
+            throw Error("replacement_quote_diagnostic_approval_required");
+          const store=await createIsolatedReplacementQuoteStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          console.log(JSON.stringify(await store.inspectClaimGuards()));
+          JS
+  inspect_controlled_booking:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_CONTROLLED_BOOKING_PREREQUISITES' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read only isolated schema and counts
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const result=await store.preflight();
+          console.log("PASS: exact isolated database and required schema verified");
+          console.log("Controlled quote attempts: "+result.quoteAttempts);
+          console.log("Controlled booking records: "+result.bookingRecords);
+          JS
+  inspect_existing_controlled_quote:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_EXISTING_CONTROLLED_QUOTE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify existing quote audit and empty isolated booking slot (read only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_QUOTE} from "./scripts/authorize-controlled-booking.mjs";
+          const store=await openControlledBookingStore({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch});
+          const quote=await store.inspectApprovedQuote({expected:APPROVED_QUOTE});
+          console.log("PASS: exact verified unexpired quote audit and zero controlled booking records");
+          console.log(JSON.stringify(quote));
+          JS
+  prepare_controlled_booking:
+    # Existing record inserted and verified. No further insertion authorized.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify explicit booking record approval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+        run: node scripts/authorize-controlled-booking.mjs
+      - name: Offline booking record tests
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Verify exact record approval and prepare isolated record
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          set -euo pipefail
+          node scripts/authorize-controlled-booking.mjs
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_QUOTE} from "./scripts/authorize-controlled-booking.mjs";
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const record=await store.prepareRecord({approvedQuoteId:APPROVED_QUOTE.quoteId,expected:APPROVED_QUOTE,
+            guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
+          console.log("PASS: isolated pending booking record verified");
+          console.log(JSON.stringify(record));
+          JS
+
+  prepare_plater_booking:
+    # Closed pending explicit authorization for the 109 Plater booking insert.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PREPARE_ONE_PLATER_CONTROLLED_BOOKING {0} 6b142172a04439a5a93b681b', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline booking record tests
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Verify exact record approval and prepare isolated record
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_PLATER_QUOTE} from "./scripts/controlled-booking-identity.mjs";
+          const head=process.env.GITHUB_SHA;
+          if(!/^[a-f0-9]{40}$/.test(head??"")||process.env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
+             process.env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||process.env.GITHUB_RUN_ATTEMPT!=="1"||
+             process.env.APPROVAL!=="PREPARE_ONE_PLATER_CONTROLLED_BOOKING "+head+" "+APPROVED_PLATER_QUOTE.quoteId)
+            throw Error("plater_booking_approval_required");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const record=await store.preparePlaterRecord({approvedQuoteId:APPROVED_PLATER_QUOTE.quoteId,
+            guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
+          console.log("PASS: isolated pending booking record verified");
+          console.log(JSON.stringify(record));
+          JS
+  verify_plater_prepared_inquiry:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('VERIFY_PLATER_PREPARED_INQUIRY {0} 6b142172a04439a5a93b681b', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline booking record tests
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Verify pending 109 Plater booking and empty inquiry audit (read only)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_PLATER_QUOTE} from "./scripts/controlled-booking-identity.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||!/^[a-f0-9]{40}$/.test(head)||process.env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
+             process.env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||process.env.GITHUB_RUN_ATTEMPT!=="1"||
+             process.env.APPROVAL!=="VERIFY_PLATER_PREPARED_INQUIRY "+head+" "+APPROVED_PLATER_QUOTE.quoteId)
+            throw Error("plater_preflight_approval_required");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const record=await store.verifyPlaterPreparedInquiry({guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
+          console.log("PASS: isolated pending 109 Plater booking and zero inquiry attempts verified");
+          console.log(JSON.stringify(record));
+          JS
+  reconcile_plater_inquiry:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RECONCILE_PLATER_INQUIRY {0} 6b142172a04439a5a93b681b 47590719178', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-controlled-quote
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline booking record tests
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Reconcile 109 Plater booking and audit after run 140 (read only)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_PLATER_QUOTE} from "./scripts/controlled-booking-identity.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||!/^[a-f0-9]{40}$/.test(head)||process.env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
+             process.env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||process.env.GITHUB_RUN_ATTEMPT!=="1"||
+             process.env.APPROVAL!=="RECONCILE_PLATER_INQUIRY "+head+" "+APPROVED_PLATER_QUOTE.quoteId+" 47590719178")
+            throw Error("plater_reconciliation_approval_required");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:(url,options)=>{
+              if(options.method!=="GET"&&(options.method!=="POST"||!/^SELECT\s/i.test(JSON.parse(options.body).sql)))
+                throw Error("plater_reconciliation_read_only_required");
+              return fetch(url,options);
+            }
+          });
+          console.log(JSON.stringify(await store.reconcilePlaterInquiry({runId:"47590719178"})));
+          JS
+  link_fresh_controlled_quote:
+    # Disabled pending explicit approval for the isolated booking update.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'LINK_ONE_FRESH_CONTROLLED_QUOTE ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test the isolated booking update offline
+        run: node scripts/validate-controlled-booking-record-offline.mjs
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Link the verified quote to one pending isolated booking
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {openControlledBookingStore,VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-record.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          if(head!==process.env.GITHUB_SHA||
+             process.env.APPROVAL!=="LINK_ONE_FRESH_CONTROLLED_QUOTE "+head+" "+VERIFIED_FRESH_QUOTE.quoteId)
+            throw Error("fresh_quote_link_approval_required");
+          if(Date.parse(VERIFIED_FRESH_QUOTE.expiresAt)<=Date.now())throw Error("fresh_quote_expired");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const result=await store.linkFreshQuote({
+            guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}
+          });
+          console.log(JSON.stringify(result));
+          JS
+  inspect_prepared_inquiry:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_PREPARED_CONTROLLED_INQUIRY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Verify exact prepared record and zero inquiry attempts (read only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          node --input-type=module <<'JS'
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_QUOTE} from "./scripts/authorize-controlled-booking.mjs";
+          import {assertPreparedInquiry} from "./scripts/authorize-controlled-inquiry.mjs";
+          const store=await openControlledBookingStore({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch});
+          const audit=await store.inspectInquiryAudit();
+          if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)throw Error("inquiry_already_attempted_do_not_retry");
+          console.log("PASS: pending isolated booking record with zero inquiry attempts");
+          if(Date.parse(APPROVED_QUOTE.expiresAt)<=Date.now())throw Error("approved_quote_expired");
+          const record=await store.readPreparedRecord({approvedQuoteId:APPROVED_QUOTE.quoteId,expectedAudit:APPROVED_QUOTE,guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
+          assertPreparedInquiry(record);
+          console.log("PASS: exact pending prepared booking record, unexpired quote provenance and zero inquiry attempts");
+          console.log(JSON.stringify(record));
+          JS
+  inspect_fresh_prepared_inquiry:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (startsWith(inputs.confirmation, 'VERIFY_FRESH_PREPARED_INQUIRY ') || inputs.confirmation == format('RECONCILE_FRESH_INQUIRY {0} 6b135fa5be176811842e4670', github.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify deployed disabled candidate and recovery (GET only)
+        env:
+          APPROVED_CANDIDATE_VERSION: 673b1e7d-f603-4c4f-9564-c9901cc03717
+          EXPECTED_ACTIVE_CANDIDATE: "true"
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/verify-nonblocking-uploaded-version.mjs
+      - name: Verify exact fresh quote and zero inquiry attempts (read only)
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {openControlledBookingStore,VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-record.mjs";
+          const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+          const reconcile=process.env.APPROVAL==="RECONCILE_FRESH_INQUIRY "+head+" "+VERIFIED_FRESH_QUOTE.quoteId;
+          if(head!==process.env.GITHUB_SHA||(!reconcile&&
+             process.env.APPROVAL!=="VERIFY_FRESH_PREPARED_INQUIRY "+head+" "+VERIFIED_FRESH_QUOTE.quoteId))
+            throw Error("fresh_prepared_inquiry_verification_approval_required");
+          const store=await openControlledBookingStore({
+            account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
+          });
+          const audit=await store.inspectInquiryAudit({expectedQuoteId:VERIFIED_FRESH_QUOTE.quoteId});
+          if(reconcile){
+            const knownOutcomes=["manual_review","failed","uncertain","processing","claimed","pending","submitted","synced"];
+            const knownStatuses=["pending","processing","manual_review","failed","synced"];
+            console.log(JSON.stringify({quoteId:VERIFIED_FRESH_QUOTE.quoteId,
+              syncStatus:knownStatuses.includes(audit.syncStatus)?audit.syncStatus:"other",
+              attemptCount:audit.attemptCount,auditRows:audit.audit.length,
+              outcomes:audit.audit.map(row=>({outcome:knownOutcomes.includes(row.outcome)?row.outcome:"other",
+                guestyReferenceRecorded:typeof row.reference==="string"&&row.reference.length>0}))}));
+            process.exit(0);
+          }
+          if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)
+            throw Error("inquiry_already_attempted_do_not_retry");
+          console.log("PASS: pending isolated booking with zero inquiry attempts");
+          const record=await store.readFreshPreparedRecord({
+            guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}
+          });
+          console.log(JSON.stringify(record));
+          JS
+  build_restricted_activation_bundle:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'BUILD_CORRECTED_RESTRICTED_BUNDLE ') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7
+          path: approved-activation-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only preflight and materialize exact overlay
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          APPROVED_SOURCE_DIR: ${{ github.workspace }}/approved-activation-source
+          STAGING_DIR: ${{ runner.temp }}/activation-overlay
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          read -r command commit start cutoff extra <<< "$APPROVAL"
+          test "$command" = BUILD_CORRECTED_RESTRICTED_BUNDLE
+          test "$commit" = ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7
+          test -z "$extra"
+          node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: token format only")'
+          ACTIVATION_START="$start" ACTIVATION_CUTOFF="$cutoff" node scripts/stage-controlled-activation-bundle.mjs
+      - name: Build exact bundle without credentials or upload
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test -z "${CLOUDFLARE_API_TOKEN:-}${CLOUDFLARE_API_KEY:-}${CLOUDFLARE_ACCOUNT_ID:-}"
+          stage="$RUNNER_TEMP/activation-source"
+          overlay="$RUNNER_TEMP/activation-overlay"
+          toolchain="$RUNNER_TEMP/activation-toolchain"
+          bundle="$RUNNER_TEMP/activation-bundle"
+          mkdir "$stage" "$toolchain"
+          git -C approved-activation-source archive HEAD | tar -x -C "$stage"
+          for f in "$overlay"/cloudflare__*; do name="${f##*/}"; cp "$f" "$stage/cloudflare/${name#cloudflare__}"; done
+          printf '%s\n' '{"name":"activation-toolchain","version":"1.0.0","private":true}' > "$toolchain/package.json"
+          npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          cd "$stage"
+          "$toolchain/node_modules/.bin/wrangler" versions upload --dry-run --config cloudflare/wrangler.nonblocking-activation-artifact.toml --outdir "$bundle"
+          node --input-type=module - "$bundle" "$overlay/manifest.json" <<'JS'
+          import {readdirSync,readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const [dir,manifest]=process.argv.slice(2),entry='guesty-nonblocking-isolated-worker-candidate.js';
+          const files=readdirSync(dir,{withFileTypes:true});
+          if(!files.some(f=>f.name===entry&&f.isFile())||files.some(f=>!f.isFile()||![entry,entry+'.map','README.md'].includes(f.name)))throw Error('unexpected_bundle_modules');
+          const bytes=readFileSync(dir+'/'+entry);if(!bytes.length)throw Error('empty_bundle');
+          const checksum=createHash('sha256').update(bytes).digest('hex');
+          if(checksum==='6bbade9949376e8a7f887abd396a013fb0bdec0b381b2ff9566887714691bd4f')throw Error('stale_executable');
+          console.log('PASS: corrected single executable module SHA-256 '+checksum);
+          console.log('Fixed window and source: '+JSON.stringify(JSON.parse(readFileSync(manifest,'utf8'))));
+          JS
+          echo 'PASS: dry run only; no Cloudflare upload or deployment'
+  upload_restricted_activation_version:
+    # Corrected version verified in run 46546312178; no further uploads.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7
+          path: approved-activation-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read-only preflight and materialize exact overlay
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          APPROVED_SOURCE_DIR: ${{ github.workspace }}/approved-activation-source
+          STAGING_DIR: ${{ runner.temp }}/activation-overlay
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$APPROVAL" = "UPLOAD_ONE_RESTRICTED_ACTIVATION_VERSION $GITHUB_SHA 866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411"
+          node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: token format only")'
+          ACTIVATION_START="2026-12-01T02:00:00.000Z" ACTIVATION_CUTOFF="2026-12-01T02:15:00.000Z" node scripts/stage-controlled-activation-bundle.mjs
+      - name: Build exact bundle without credentials or upload
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          test -z "${CLOUDFLARE_API_TOKEN:-}${CLOUDFLARE_API_KEY:-}${CLOUDFLARE_ACCOUNT_ID:-}"
+          stage="$RUNNER_TEMP/activation-source"
+          overlay="$RUNNER_TEMP/activation-overlay"
+          toolchain="$RUNNER_TEMP/activation-toolchain"
+          bundle="$RUNNER_TEMP/activation-bundle"
+          mkdir "$stage" "$toolchain"
+          git -C approved-activation-source archive HEAD | tar -x -C "$stage"
+          for f in "$overlay"/cloudflare__*; do name="${f##*/}"; cp "$f" "$stage/cloudflare/${name#cloudflare__}"; done
+          printf '%s\n' '{"name":"activation-toolchain","version":"1.0.0","private":true}' > "$toolchain/package.json"
+          npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          cd "$stage"
+          "$toolchain/node_modules/.bin/wrangler" versions upload --dry-run --config cloudflare/wrangler.nonblocking-activation-artifact.toml --outdir "$bundle"
+          node --input-type=module - "$bundle" "$overlay/manifest.json" <<'JS'
+          import {readdirSync,readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const [dir,manifest]=process.argv.slice(2),entry='guesty-nonblocking-isolated-worker-candidate.js';
+          const files=readdirSync(dir,{withFileTypes:true});
+          if(!files.some(f=>f.name===entry&&f.isFile())||files.some(f=>!f.isFile()||![entry,entry+'.map','README.md'].includes(f.name)))throw Error('unexpected_bundle_modules');
+          const bytes=readFileSync(dir+'/'+entry);if(!bytes.length)throw Error('empty_bundle');
+          const checksum=createHash('sha256').update(bytes).digest('hex');if(checksum!=='866665cee89b1229854bef938a2b8bf8665f96fe6f5899ba9defa17ffc2ea411')throw Error('corrected_bundle_checksum_mismatch');
+          console.log('PASS: exact corrected executable SHA-256 '+checksum);
+          console.log('Fixed window and source: '+JSON.stringify(JSON.parse(readFileSync(manifest,'utf8'))));
+          JS
+          echo 'PASS: dry run only; no Cloudflare upload or deployment'
+      - name: Create exactly one version without deployment and verify
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: node scripts/upload-controlled-activation-version.mjs
+
+  inspect_restricted_deployment:
+    if: ${{ github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == 'VERIFY_RESTRICTED_DEPLOYMENT_READINESS' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify candidate, recovery and booking state (read only)
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: |
+          node --input-type=module <<'JS'
+          import {inspectDeployment} from "./scripts/controlled-activation-deployment.mjs";
+          console.log(JSON.stringify(await inspectDeployment({account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE},transport:fetch})));
+          JS
+  deploy_restricted_activation:
+    # Deployment completed; no further deployment authorized.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate authorization and recovery offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute separately authorized deploy
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: node scripts/run-controlled-activation-operation.mjs deploy
+  restore_restricted_activation:
+    # Disabled after quote retrieval failure; new authorization required.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate authorization and recovery offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute separately authorized restore
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: node scripts/run-controlled-activation-operation.mjs restore
+  execute_controlled_inquiry:
+    # Disabled pending separate explicit inquiry execution approval.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate authorization and recovery offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute separately authorized inquiry
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: node scripts/run-controlled-activation-operation.mjs inquiry
+
+  upload_next_window:
+    # Version created and verified in run 46537218520; no further uploads.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute authorized operation
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: |
+          node --input-type=module -e 'if (!/^[A-Za-z0-9_-]{48,256}$/.test(process.env.CONTROLLED_INQUIRY_TOKEN??"")) throw Error("controlled_inquiry_token_missing_or_invalid_format"); console.log("PASS: GitHub inquiry token format (value not logged)")'
+          node scripts/upload-next-controlled-window.mjs
+  combined_controlled_inquiry:
+    # Disabled after quote retrieval failure; new authorization required.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate offline
+        run: node scripts/validate-nonblocking-activation-deployment.mjs
+      - name: Execute authorized operation
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          CONTROLLED_INQUIRY_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+        run: node scripts/run-combined-controlled-inquiry.mjs
+
+  diagnose_existing_guesty_quote:
+    # Preparation only; separate explicit diagnostic authorization required.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline diagnostic safety tests
+        run: node scripts/validate-existing-guesty-quote-diagnostic.mjs
+      - name: Read existing quote with existing token only
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          EXISTING_OPEN_API_TOKEN: ${{ secrets.GUESTY_EXISTING_OPEN_API_ACCESS_TOKEN }}
+          EXISTING_OPEN_API_TOKEN_EXPIRES_AT: ${{ vars.GUESTY_EXISTING_OPEN_API_TOKEN_EXPIRES_AT }}
+          LEGACY_OPEN_API_TOKEN: ${{ secrets.GUESTY_OPEN_API_ACCESS_TOKEN }}
+          LEGACY_OPEN_API_TOKEN_EXPIRES_AT: ${{ vars.GUESTY_OPEN_API_TOKEN_EXPIRES_AT }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {authorizeDiagnostic,diagnoseExistingQuote,selectExistingOpenApiToken} from "./scripts/diagnose-existing-guesty-quote.mjs";
+          authorizeDiagnostic(process.env,execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim());
+          const result=await diagnoseExistingQuote({...selectExistingOpenApiToken(process.env),transport:fetch});
+          console.log(JSON.stringify(result));
+          JS
+
+  authenticate_read_existing_quote_once:
+    # Additional OAuth authorization consumed in workflow 53; no further requests authorized.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate offline
+        run: node scripts/validate-authenticate-and-read-existing-quote.mjs
+      - name: One OAuth exchange and existing quote GET
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {authenticateAndRead} from "./scripts/authenticate-and-read-existing-quote.mjs";
+          console.log(JSON.stringify(await authenticateAndRead({env:process.env,head:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),transport:fetch})));
+          JS
+
+  compare_new_guesty_quote_once:
+    # Consumed protected comparison authorization; no additional calls permitted.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Offline comparison safety tests
+        run: node scripts/validate-compare-new-guesty-quote.mjs
+      - name: Compare one newly created quote with retrieval
+        env:
+          COMPARISON_GITHUB_TOKEN: ${{ github.token }}
+          APPROVAL: ${{ inputs.confirmation }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          import {execFileSync} from "node:child_process";
+          import {makeComparisonSession} from "./scripts/compare-new-guesty-quote.mjs";
+          console.log(JSON.stringify(await makeComparisonSession({env:process.env,head:execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim(),transport:fetch,claimTransport:fetch})()));
+          JS
+
+  prepare_v2_quote_registration:
+    # Offline plan only; separate authorization and verified rate plan required for any database execution.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate isolated v2 registration plan offline
+        run: |
+          node scripts/validate-v2-quote-registration.mjs
+          node scripts/validate-v2-inquiry-preparation.mjs
+
+  validate_v2_executable_wiring:
+    # Live execution intentionally disabled; offline CI exercises adapters only.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scripts/validate-v2-executable-wiring.mjs
+
+  verify_v2_rate_plan_once:
+    # Authorization consumed by successful run 46717321100.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-protected-read.mjs
+      - name: Protected rate plan retrieval
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: node scripts/run-v2-protected-read.mjs
+
+  prepare_v2_release_infrastructure:
+    # Offline infrastructure only; no upload or deployment authorized.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scripts/validate-v2-release-infrastructure.mjs
+
+  upload_one_v2_pinned_version:
+    # Consumed by successful run 46757037881.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: fa82b4a613a3fbf1312549868e97017dd80050b0
+          path: approved-v2-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rebuild pinned source without Cloudflare credentials
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          read -r command head mode start cutoff checksum extra <<< "$APPROVAL"
+          test "$command" = UPLOAD_ONE_V2_VERSION
+          test "$head" = "$GITHUB_SHA"
+          test -z "$extra"
+          test "$mode" = registration
+          mkdir "$RUNNER_TEMP/v2-toolchain"
+          printf '%s\n' '{"name":"v2-toolchain","version":"1.0.0","private":true}' > "$RUNNER_TEMP/v2-toolchain/package.json"
+          npm install --prefix "$RUNNER_TEMP/v2-toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/v2-toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          node approved-v2-source/scripts/build-v2-local.mjs build "$PWD/approved-v2-source" "$RUNNER_TEMP/v2-pinned" fa82b4a613a3fbf1312549868e97017dd80050b0 "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" "$mode"
+      - name: Verify and upload exact version only
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          V2_BUILD_DIR: ${{ runner.temp }}/v2-pinned
+        run: node scripts/run-v2-pinned-upload.mjs
+
+  execute_one_v2_registration:
+    # Replaced by immediate registration authorization.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-registration-execution.mjs
+      - name: One native registration and automatic recovery
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node scripts/create-isolated-flag-version.mjs
+          GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: node scripts/execute-v2-registration.mjs
+
+  execute_v2_registration_now:
+    # Consumed by successful run 46770122472.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-registration-now.mjs
+      - name: One replacement upload and isolated registration with recovery
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+        run: node scripts/execute-v2-registration-now.mjs
+
+  execute_v2_inquiry_now:
+    # Closed during read-only privacy diagnosis; handoff marker remains unused.
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 1ec6611ffe01aa2d285a48efe434be89df90b75d
+          path: approved-v2-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-inquiry-now.mjs
+      - name: Rebuild exact pinned inquiry artifact without credentials
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/v2-toolchain"
+          printf '%s\n' '{"name":"v2-toolchain","version":"1.0.0","private":true}' > "$RUNNER_TEMP/v2-toolchain/package.json"
+          npm install --prefix "$RUNNER_TEMP/v2-toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/v2-toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          node approved-v2-source/scripts/build-v2-local.mjs build "$PWD/approved-v2-source" "$RUNNER_TEMP/v2-pinned" 1ec6611ffe01aa2d285a48efe434be89df90b75d "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" inquiry
+      - name: One restricted inquiry upload, invocation and recovery
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          V2_BUILD_DIR: ${{ runner.temp }}/v2-pinned
+        run: node scripts/execute-v2-inquiry-now.mjs
+
+  diagnose_v2_privacy_readonly:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == format('DIAGNOSE_V2_PRIVACY {0}', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-v2-privacy-diagnostic.mjs
+      - name: Read-only sanitized Cloudflare privacy settings
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/diagnose-v2-privacy.mjs
+
+  exercise_isolated_privacy:
+    # Run 46918483818 completed and restored the baseline.
+    if: >-
+      ${{ false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          github.run_attempt == '1' &&
+          inputs.confirmation == format('EXERCISE_ISOLATED_PRIVACY {0}', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run settings-only privacy exercise
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/run-isolated-privacy-exercise.mjs exercise
+
+  recover_isolated_privacy:
+    needs: exercise_isolated_privacy
+    # This job requires exact-head manual authorization.
+    if: >-
+      ${{ always() && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          ((inputs.confirmation == format('EXERCISE_ISOLATED_PRIVACY {0}', github.sha) &&
+            (needs.exercise_isolated_privacy.result == 'failure' ||
+             needs.exercise_isolated_privacy.result == 'cancelled')) ||
+           startsWith(inputs.confirmation, format('RECOVER_ISOLATED_PRIVACY {0} ', github.sha))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run settings-only privacy recover
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/run-isolated-privacy-exercise.mjs recover
+
+  build_worker_oauth_offline:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && inputs.confirmation == format('BUILD_WORKER_OAUTH_OFFLINE {0}', github.sha) }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validate-v2-restricted-builds.yml
+
+  recover_isolated_oauth_probe:
+    # Candidate-specific manual recovery or fallback after an approved failed run.
+    needs: run_isolated_oauth_probe
+    if: ${{ always() && false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          (startsWith(inputs.confirmation, format('RECOVER_ISOLATED_OAUTH_PROBE {0} ', github.sha)) ||
+           (startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) &&
+            (needs.run_isolated_oauth_probe.result == 'failure' || needs.run_isolated_oauth_probe.result == 'cancelled'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/recover-isolated-oauth-probe.mjs
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+
+  inspect_isolated_oauth_probe_bindings:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && (inputs.confirmation == format('INSPECT_ISOLATED_OAUTH_PROBE_BINDINGS {0}', github.sha) || (github.run_attempt == '1' && inputs.confirmation == format('INSPECT_ISOLATED_OAUTH_PROBE_METADATA {0} ba9f4b6d-aa3e-4aa2-8f68-c983377c372e', github.sha))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/inspect-isolated-oauth-probe-bindings.mjs
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+
+  provision_isolated_oauth_ingress_version:
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PROVISION_ISOLATED_OAUTH_INGRESS {0}', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/provision-isolated-oauth-ingress.mjs
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+
+  upload_isolated_oauth_probe_version:
+    # Exact-head manual approval is required for version creation only.
+    if: ${{ false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          github.run_attempt == '1' &&
+          startsWith(inputs.confirmation, format('UPLOAD_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 734b46ba6d4389fed7f74b16406e27d0030d90c4
+          path: reviewed-oauth-source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rebuild the reviewed probe without credentials
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          reviewed="$PWD/reviewed-oauth-source"
+          test "$(git -C "$reviewed" rev-parse HEAD)" = 734b46ba6d4389fed7f74b16406e27d0030d90c4
+          stage="$RUNNER_TEMP/oauth-probe"
+          toolchain="$RUNNER_TEMP/oauth-toolchain"
+          mkdir "$stage" "$toolchain"
+          cp "$reviewed/cloudflare/"{guesty-isolated-oauth-probe-worker.js,guesty-isolated-oauth-connectivity.js,guesty-open-api-auth-diagnostic.js,guesty-open-api-auth.js} "$stage/"
+          cp "$reviewed/cloudflare/wrangler.isolated-oauth-probe.toml" "$stage/wrangler.toml"
+          test "$(grep -Fc 'PROBE_EXECUTION_ENABLED = false' "$stage/guesty-isolated-oauth-probe-worker.js")" = 1
+          sed -i 's/PROBE_EXECUTION_ENABLED = false/PROBE_EXECUTION_ENABLED = true/' "$stage/guesty-isolated-oauth-probe-worker.js"
+          npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          (cd "$stage" && node "$toolchain/node_modules/wrangler/bin/wrangler.js" versions upload --dry-run --config wrangler.toml --outdir "$stage/bundle")
+          printf '%s  %s\n' 4208a6c4ff0c35f36e0b7d33a7cd1f171b9631e0d7bfd57efcf8fdb12a997286 "$stage/bundle/guesty-isolated-oauth-probe-worker.js" | sha256sum -c -
+      - name: Create and verify one undeployed version
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/upload-isolated-oauth-probe.mjs "$RUNNER_TEMP/oauth-probe/bundle/guesty-isolated-oauth-probe-worker.js"
+
+  run_isolated_oauth_probe:
+    # Candidate-specific manual activation and one auth-only invocation.
+    if: ${{ false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' &&
+          github.run_attempt == '1' &&
+          startsWith(inputs.confirmation, format('RUN_ISOLATED_OAUTH_PROBE {0} ', github.sha)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/run-isolated-oauth-probe.mjs
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+
+  run_fresh_controlled_inquiry:
+    # Closed pending exact-commit, quote, checksum and execution-window approval.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) || startsWith(inputs.confirmation, format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} ', github.sha))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rebuild the approved isolated artifact without credentials
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          toolchain="$RUNNER_TEMP/fresh-inquiry-toolchain"
+          mkdir "$toolchain"
+          printf '%s\n' '{"name":"fresh-inquiry-toolchain","version":"1.0.0","private":true}' > "$toolchain/package.json"
+          npm install --prefix "$toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$toolchain/node_modules/wrangler/package.json")" = 4.169.1
+          mode=fresh-inquiry-worker-oauth
+          if [[ "$APPROVAL" == RUN_ONE_PLATER_CONTROLLED_INQUIRY\ * ]]; then mode=plater-inquiry-worker-oauth; fi
+          node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/fresh-inquiry-run" "$GITHUB_SHA" "$toolchain/node_modules/.bin/wrangler" "$mode"
+          node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/fresh-inquiry-run"
+      - name: Run one isolated inquiry with a durable recovery checkpoint
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+          GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN: ${{ secrets.GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN }}
+          CONTROLLED_TEST_EMAIL: ${{ secrets.CONTROLLED_TEST_EMAIL }}
+          CONTROLLED_TEST_PHONE: ${{ secrets.CONTROLLED_TEST_PHONE }}
+          FRESH_INQUIRY_BUILD_DIR: ${{ runner.temp }}/fresh-inquiry-run
+        run: node scripts/execute-fresh-controlled-inquiry.mjs
+
+  recover_fresh_controlled_inquiry:
+    needs: run_fresh_controlled_inquiry
+    # Disabled until explicit approval covers independent recovery.
+    if: >-
+      ${{ always() && false && github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' &&
+          (startsWith(inputs.confirmation, format('RECOVER_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) ||
+           ((startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) || startsWith(inputs.confirmation, format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} ', github.sha))) &&
+            (needs.run_fresh_controlled_inquiry.result == 'failure' || needs.run_fresh_controlled_inquiry.result == 'cancelled'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: write
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Restore and verify isolated traffic and privacy using the saved checkpoint
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GITHUB_TOKEN: ${{ github.token }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
+        run: node scripts/recover-fresh-controlled-inquiry.mjs

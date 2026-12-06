@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: '22'
       - name: Install Wrangler for local emulator only
-        run: npm install --no-save --no-package-lock wrangler@4
+        run: npm install --no-save --no-package-lock wrangler@4.169.1
       - name: Prepare isolated local D1 database
         shell: bash
         run: |
@@ -31,13 +31,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npx wrangler dev --local --config tests/d1-batch/wrangler.toml --persist-to /tmp/zyenhomes-d1-batch-runtime --ip 127.0.0.1 --port 8796 > /tmp/zyenhomes-d1-batch-worker.log 2>&1 &
+          export WRANGLER_SEND_METRICS=false
+          log=/tmp/zyenhomes-d1-batch-worker.log
+          setsid ./node_modules/.bin/wrangler dev --local --config tests/d1-batch/wrangler.toml --persist-to /tmp/zyenhomes-d1-batch-runtime --ip 127.0.0.1 --port 8796 > "$log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            kill -TERM -- "-$pid" 2>/dev/null || true
+            if [ "$rc" -ne 0 ]; then
+              echo "Local D1 worker diagnostics:"
+              tail -n 150 "$log" || true
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
           ready=0
-          for i in $(seq 1 40); do
-            if curl -s -o /dev/null http://127.0.0.1:8796/; then ready=1; break; fi
+          for i in $(seq 1 30); do
+            if ! kill -0 "$pid" 2>/dev/null; then echo "Local Worker exited before readiness"; exit 1; fi
+            if [ "$(curl --noproxy '*' --connect-timeout 1 --max-time 2 -fsS http://127.0.0.1:8796/health 2>/dev/null || true)" = "local-d1-ready" ]; then ready=1; break; fi
             sleep 1
           done
-          if [ "$ready" -ne 1 ]; then cat /tmp/zyenhomes-d1-batch-worker.log; exit 1; fi
-          node tests/d1-batch/validate-local-d1-batch.mjs
+          if [ "$ready" -ne 1 ]; then echo "Local D1 readiness deadline exceeded"; exit 1; fi
+          echo "Local D1 Worker ready; running unchanged assertions"
+          timeout --kill-after=5s 120s node tests/d1-batch/validate-local-d1-batch.mjs

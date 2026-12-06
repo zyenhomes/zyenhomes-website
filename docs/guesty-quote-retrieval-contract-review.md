@@ -1,0 +1,5 @@
+# Guesty quote retrieval contract review — 2026-11-30
+
+Official references: https://open-api-docs.guesty.com/reference/quotesopenapicontroller_getquote ; https://open-api-docs.guesty.com/docs/reservations-v3-booking-flow ; https://open-api-docs.guesty.com/reference/reservationsopenapicontroller_createreservation
+
+GET by quote ID documents HTTP 200 and 410 for expiration; booking guide documents status valid/expired, ISO timestamps, numeric guestsCount, unitTypeId, rates.ratePlans and ratePlan.id. Existing request already selects unmerged financials and the parser already supports id and _id. No documented evidence establishes that missing or unfamiliar status is safe to accept. Run 53 passed ID/account but rejected status; raw response unavailable. Do not relax the execution validator. The standalone diagnostic now reports finite status category and independent identity/time checks and financial comparison flags even if strict status validation fails. Synthetic status is used only for diagnostic financial inspection, never passed to submission. All live gates remain closed. No additional network request authorized. CI tests use mock responses only.

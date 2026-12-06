@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {assertActivationWindow,restrictControlledTransport} from "../cloudflare/guesty-nonblocking-activation-policy.js";
+import {DISABLED_FLAGS} from "../cloudflare/guesty-nonblocking-controlled-guard.js";
+import {APPROVED_QUOTE} from "./controlled-booking-identity.mjs";
+import {TEST_BOOKING} from "./controlled-guesty-quote.mjs";
+import {CONTROLLED_REQUEST_ID,PROPERTY_ID} from "./controlled-booking-record.mjs";
+const now=Date.parse(APPROVED_QUOTE.expiresAt)-600000;
+const iso=t=>new Date(t).toISOString();
+const a={approved:true,requestId:CONTROLLED_REQUEST_ID,propertyId:PROPERTY_ID,attemptId:"attempt-123",claimToken:"claim-123",checkIn:TEST_BOOKING.checkIn,checkOut:TEST_BOOKING.checkOut,guests:TEST_BOOKING.guests,accountId:TEST_BOOKING.accountId,listingId:TEST_BOOKING.listingId,quoteId:APPROVED_QUOTE.quoteId,quoteExpiresAt:APPROVED_QUOTE.expiresAt,ratePlanId:APPROVED_QUOTE.ratePlanId,currency:"CAD",totalCents:APPROVED_QUOTE.totalCents,guestEmail:"test@example.invalid",guestPhone:"+14165550100",issuedAt:iso(now),expiresAt:iso(now+180000)};
+const env={GUESTY_TEST_MODE:"controlled_live",GUESTY_ISOLATED_INQUIRY_TEST_ENABLED:"true",GUESTY_OPEN_API_AUTH_ENABLED:"true",GUESTY_EXPECTED_ACCOUNT_ID:TEST_BOOKING.accountId,GUESTY_OPEN_API_CLIENT_ID:"mock",GUESTY_OPEN_API_CLIENT_SECRET:"mock-secret",GUESTY_CONTROLLED_EXECUTION_START:iso(now-1000),GUESTY_CONTROLLED_EXECUTION_DEADLINE:iso(now+300000),...Object.fromEntries(DISABLED_FLAGS.map(k=>[k,"false"]))};
+assert.equal(assertActivationWindow(env,a,now),Date.parse(a.expiresAt));
+for(const patch of [{GUESTY_CONTROLLED_EXECUTION_START:iso(now+1)},{GUESTY_CONTROLLED_EXECUTION_START:iso(now-900000)},{GUESTY_CONTROLLED_EXECUTION_DEADLINE:iso(now+700000)},{GUESTY_CONTROLLED_EXECUTION_DEADLINE:iso(now)},{BOOKING_REQUESTS_ENABLED:"true"},{GUESTY_CONTROLLED_EXECUTION_START:undefined}])assert.throws(()=>assertActivationWindow({...env,...patch},a,now));
+for(const patch of [{quoteId:"a".repeat(24)},{totalCents:1},{ratePlanId:"other"},{issuedAt:iso(now-2000)},{quoteExpiresAt:iso(now+400000)}])assert.throws(()=>assertActivationWindow(env,{...a,...patch},now));
+let calls=0,time=now;
+const wrap=()=>restrictControlledTransport({env,approval:a,clock:()=>time,transport:async()=>{calls++;return {ok:true};}});
+const base="https://open-api.guesty.com",opts={redirect:"error"};
+const token={...opts,method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"grant_type=client_credentials&scope=open-api&client_id=mock&client_secret=mock-secret"};
+const body={quoteId:a.quoteId,ratePlanId:a.ratePlanId,status:"inquiry",ignoreCalendar:false,ignoreTerms:false,ignoreBlocks:false,guest:{firstName:"Zyen",lastName:"Test",email:a.guestEmail,phones:[a.guestPhone]}};
+const post={...opts,method:"POST",body:JSON.stringify(body)};
+let request=wrap();
+await assert.rejects(()=>request(base+"/v1/reservations-v3/quote",post));assert.equal(calls,0);
+await request(base+"/oauth2/token",token);
+await assert.rejects(()=>request(base+"/v1/quotes/"+a.quoteId,{...opts,method:"GET"}));
+await request(base+"/v1/quotes/"+a.quoteId+"?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false",{...opts,method:"GET"});
+for(const extra of [{status:"confirmed"},{ignoreCalendar:true},{paymentMethod:"card"},{reservedUntil:-1},{ratePlanId:"other"}])await assert.rejects(()=>request(base+"/v1/reservations-v3/quote",{...post,body:JSON.stringify({...body,...extra})}));
+await assert.rejects(()=>request(base+"/v1/payments",post));
+await request(base+"/v1/reservations-v3/quote",post);
+await assert.rejects(()=>request(base+"/v1/reservations-v3/quote",post));
+await request(base+"/v1/reservations-v3?reservationIds="+"b".repeat(24)+"&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false",{...opts,method:"GET"});
+assert.equal(calls,4);
+time=Date.parse(a.expiresAt);await assert.rejects(()=>wrap()(base+"/oauth2/token",token));assert.equal(calls,4);
+for(const [file,flag] of [["isolated-worker-candidate","LIVE_EXECUTION_ENABLED"],["authenticated-route","LIVE_EXECUTION_ENABLED"],["execution-candidate","EXECUTION_ENABLED"],["live-test-candidate","LIVE_TEST_TRANSPORT_ENABLED"]]){
+ const text=readFileSync(new URL("../cloudflare/guesty-nonblocking-"+file+".js",import.meta.url),"utf8");
+ assert.ok(text.includes("export const "+flag+"=false;"));
+}
+console.log("PASS: exact quote, absolute activation window, restricted transport and all four hard-disabled gates");
