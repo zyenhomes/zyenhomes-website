@@ -4,12 +4,12 @@ import {executeWithInjectedTransport as send} from "../cloudflare/guesty-nonbloc
 import {parseV3Reservation,retrieveV3Reservation} from "../cloudflare/guesty-nonblocking-runtime-candidate.js";
 function fixture(){
  const requestId="request-001",attemptId="attempt-001",claimToken="claim-001",id="1234567890abcdef12345678";
- let now=0,claimed=false,sends=0,audits=[];
+ let now=0,claimed=false,sends=0,audits=[],reasons=[];
  const record={request_id:requestId,property_id:"116-tyrolean",guesty_quote_id:id,guest_name:"Test Guest",guest_email:"test@example.invalid",guest_phone:"+14165550100",check_in:"2027-01-18",check_out:"2027-01-20",guests:6,quote_currency:"CAD",quote_total_cents:10000};
  const quote={status:"valid",_id:id,unitTypeId:"6914041adf75040043bc8ed8",checkInDateLocalized:record.check_in,checkOutDateLocalized:record.check_out,guestsCount:6,expiresAt:new Date(20000).toISOString(),rates:{ratePlans:[{ratePlan:{_id:"default-rateplan-id",money:{currency:"CAD",invoiceItems:[{amount:100}]}}}]}};
- const db={prepare(sql){return {bind(...args){return {first:async()=>record,run:async()=>{audits.push(args[0]);return {success:true,meta:{changes:1}}}}}}},async batch(){if(claimed)return [{success:true,results:[]},{success:true,meta:{changes:0}}];claimed=true;return [{success:true,results:[{request_id:requestId,guesty_sync_claim_token:claimToken}]},{success:true,meta:{changes:1}}]}};
+ const db={prepare(sql){return {bind(...args){return {first:async()=>record,run:async()=>{audits.push(args[0]);reasons.push(args[2]);return {success:true,meta:{changes:1}}}}}}},async batch(){if(claimed)return [{success:true,results:[]},{success:true,meta:{changes:0}}];claimed=true;return [{success:true,results:[{request_id:requestId,guesty_sync_claim_token:claimToken}]},{success:true,meta:{changes:1}}]}};
  const input={env:{GUESTY_ISOLATED_APPROVAL_JSON:JSON.stringify({requestId,attemptId,claimToken,quoteId:id,issuedAt:new Date(0).toISOString(),expiresAt:new Date(30000).toISOString(),propertyId:record.property_id,checkIn:record.check_in,checkOut:record.check_out,guests:record.guests})},db,readQuote:async()=>quote,getToken:async()=>"mock-token",clock:()=>now,send,transport:async(url,opts)=>{sends++;assert.equal(JSON.parse(opts.body).status,"inquiry");return {status:200,json:async()=>({_id:id})}}};
- return {input,quote,counts:()=>({sends,audits}),advance:n=>{now=n}};
+ return {input,quote,reasons,counts:()=>({sends,audits}),advance:n=>{now=n}};
 }
 let f=fixture();assert.equal((await run(f.input)).state,"manual_review");assert.equal((await run(f.input)).state,"blocked");assert.deepEqual(f.counts(),{sends:1,audits:["manual_review"]});
 for(const expiry of [20000,30000]){
@@ -318,3 +318,30 @@ await assert.rejects(
 );
 
 console.log("PASS: Guesty V3 HTTP retrieval safety tests");
+
+for(const [response,reason,state] of [
+ [()=>{throw Error("private network details")},"submission_transport_failed","uncertain"],
+ [()=>({status:503,json:async()=>({message:"private upstream details"})}),"submission_upstream_5xx","uncertain"],
+ [()=>({status:422,json:async()=>({message:"private rejection"})}),"submission_http_rejected","manual_review"],
+ [()=>({status:200,json:async()=>({message:"private response"})}),"submission_response_unverified","manual_review"]
+]){
+ const f=fixture();
+ let submits=0;
+ f.input.transport=async()=>{submits++;return response();};
+ const result=await run(f.input);
+ assert.equal(result.state,state);
+ assert.equal(result.reason,reason);
+ assert.deepEqual(f.reasons,[reason]);
+ assert.equal(result.reconciled,false);
+ assert.equal(result.retryAutomatically,false);
+ assert.equal((await run(f.input)).state,"blocked");
+ assert.equal(submits,1);
+}
+{
+ const f=fixture();
+ f.input.send=async()=>({state:"uncertain",reason:"private provider message"});
+ const result=await run(f.input);
+ assert.equal(result.reason,undefined);
+ assert.deepEqual(f.reasons,["uncertain"]);
+}
+console.log("PASS: ambiguous submission diagnostics are finite, durable, and cannot authorize retry");

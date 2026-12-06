@@ -22,3 +22,10 @@ export function assertInquiryOnly(body){
  if(!body.guest||Object.keys(body.guest).some(k=>!["firstName","lastName","email","phones"].includes(k)))throw Error("unsafe_guest");
  if(!["firstName","lastName","email"].every(k=>typeof body.guest[k]==="string"&&body.guest[k].trim())||!Array.isArray(body.guest.phones)||!body.guest.phones.length||!body.guest.phones.every(v=>typeof v==="string"&&/^\+[1-9]\d{7,14}$/.test(v)))throw Error("unsafe_guest");
 }
+
+export const INQUIRY_OUTCOME_REASONS=Object.freeze([
+ "submission_preflight_failed","submission_window_elapsed","submission_execution_failed",
+ "submission_transport_failed","submission_status_missing","submission_upstream_5xx",
+ "submission_http_rejected","submission_response_unverified",
+ "reservation_read_failed","reservation_identity_unverified","outcome_write_unverified"
+]);

@@ -1,3 +1,4 @@
+import {INQUIRY_OUTCOME_REASONS} from "../cloudflare/guesty-nonblocking-contract.js";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 // No implicit fetch, no CLI, no deployment or secret mutation.
 import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
@@ -74,7 +75,7 @@ export function buildControlledApproval({record,expectedQuoteId,expectedRatePlan
  assertControlledCutoff({GUESTY_CONTROLLED_EXECUTION_DEADLINE:deadline,...(a?.requestId===V2_ID.requestId?{GUESTY_CONTROLLED_V2_QUOTE_ID:V2_ID.quoteId}:{})},a,now);
  return Object.freeze(a);
 }
-const invocationFailureReasons=new Set([...QUOTE_FAILURES,"LIVE_TEST_DISABLED","NOT_AUTHORIZED","LIVE_EXECUTION_DISABLED","CONTROLLED_APPROVAL_REJECTED","ISOLATED_RUNTIME_DISABLED","preflight_failed","preflight_environment","preflight_record_read","preflight_provenance","preflight_quote_read","preflight_quote_validation","preflight_payload","preflight_auth","record_mismatch","approved_booking_mismatch","listing_mismatch","approval_expired","transport_unavailable"]);
+const invocationFailureReasons=new Set([...QUOTE_FAILURES,...INQUIRY_OUTCOME_REASONS,"LIVE_TEST_DISABLED","NOT_AUTHORIZED","LIVE_EXECUTION_DISABLED","CONTROLLED_APPROVAL_REJECTED","ISOLATED_RUNTIME_DISABLED","preflight_failed","preflight_environment","preflight_record_read","preflight_provenance","preflight_quote_read","preflight_quote_validation","preflight_payload","preflight_auth","record_mismatch","approved_booking_mismatch","listing_mismatch","approval_expired","transport_unavailable"]);
 const invocationFailurePrefix="controlled_invocation_not_reconciled_do_not_retry:";
 
 export function safeControlledInvocationFailure(message){

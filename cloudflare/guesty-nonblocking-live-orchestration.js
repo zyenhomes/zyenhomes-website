@@ -71,8 +71,14 @@ export async function runOrchestration({env,db,readQuote,readReservation,getToke
    if(prepared.body.ratePlanId!==a.ratePlanId)throw Error("controlled_rate_plan_mismatch");
    assertControlledCutoff(env,a,clock());
  }
- result=clock()>=Math.min(Date.parse(a.expiresAt),quoteExpiry)?{state:"manual_review",reference:null}:await send({env,body:prepared.body,token,transport,expectedUnitTypeId:listing});
- }catch{result={state:"uncertain",reference:null};}
+ }catch{result={state:"uncertain",reference:null,reason:"submission_preflight_failed"};}
+ if(!result){
+  try{
+   result=clock()>=Math.min(Date.parse(a.expiresAt),quoteExpiry)
+    ?{state:"manual_review",reference:null,reason:"submission_window_elapsed"}
+    :await send({env,body:prepared.body,token,transport,expectedUnitTypeId:listing});
+  }catch{result={state:"uncertain",reference:null,reason:"submission_execution_failed"};}
+ }
  if(result?.state==="needs_verification"){
  try{
  const r=await readReservation(result.reference);
@@ -91,9 +97,9 @@ const matched =
   stay?.checkInDateLocalized === record.check_in &&
   stay?.checkOutDateLocalized === record.check_out &&
   stay?.guestsCount === record.guests;
- result={...result,state:"manual_review",reconciled:matched};
- }catch{result={...result,state:"manual_review",reconciled:false};}
+ result={...result,state:"manual_review",reconciled:matched,...(!matched?{reason:"reservation_identity_unverified"}:{})};
+ }catch{result={...result,state:"manual_review",reconciled:false,reason:"reservation_read_failed"};}
  }
  const audit=await recordNonblockingOutcome({db,requestId:a.requestId,attemptId:a.attemptId,claimToken:a.claimToken,result});
- return {state:audit.recorded?audit.outcome:"manual_review",auditRecorded:audit.recorded,reconciled:result?.reconciled===true,retryAutomatically:false};
+ return {state:audit.recorded?audit.outcome:"manual_review",auditRecorded:audit.recorded,reason:audit.recorded?audit.reason:"outcome_write_unverified",reconciled:result?.reconciled===true,retryAutomatically:false};
 }

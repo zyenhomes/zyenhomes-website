@@ -18,15 +18,23 @@ export async function executeWithInjectedTransport({body,token,transport,expecte
  typeof token!=="string"||!token.trim()||typeof transport!=="function")
  return {state:"blocked",reason:"unsafe_configuration",retryAutomatically:false};
  let deadline;
+ try{deadline=boundedSignal(15000);}catch{
+  return {...classifyGuestyInquiryResponse({transportError:true}),reason:"submission_preflight_failed"};
+ }
  try{
- deadline=boundedSignal(15000);
  const response=await transport(INQUIRY_URL,{method:"POST",redirect:"error",signal:deadline.signal,headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body)});
  let payload;try{payload=await response.json()}catch{}
  if(response.status>=200&&response.status<300&&expectedUnitTypeId){
  const checked=verifyV3InquiryResponse(payload,{quoteId:body.quoteId,unitTypeId:expectedUnitTypeId});
- return {...checked,reference:checked.reference??classifyGuestyInquiryResponse({status:response.status,body:payload}).reference};
+ return {...checked,reference:checked.reference??classifyGuestyInquiryResponse({status:response.status,body:payload}).reference,
+  ...(checked.state!=="needs_verification"?{reason:"submission_response_unverified"}:{})};
  }
- return classifyGuestyInquiryResponse({status:response.status,body:payload});
- }catch{return classifyGuestyInquiryResponse({transportError:true});}
+ const result=classifyGuestyInquiryResponse({status:response.status,body:payload});
+ if(result.state==="needs_verification")return result;
+ const reason=!Number.isInteger(response.status)?"submission_status_missing":
+   response.status>=500?"submission_upstream_5xx":
+   response.status>=200&&response.status<300?"submission_response_unverified":"submission_http_rejected";
+ return {...result,reason};
+ }catch{return {...classifyGuestyInquiryResponse({transportError:true}),reason:"submission_transport_failed"};}
  finally{deadline?.dispose();}
 }
