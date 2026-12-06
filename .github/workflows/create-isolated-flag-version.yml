@@ -987,7 +987,7 @@ jobs:
 
   prepare_plater_booking:
     # Closed pending explicit authorization for a separate fresh 109 Plater booking insert.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PREPARE_ONE_PLATER_CONTROLLED_BOOKING {0} 6b158e9264f265543363ccd0', github.sha) }}
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PREPARE_ONE_PLATER_CONTROLLED_BOOKING {0} 6b158e9264f265543363ccd0', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
