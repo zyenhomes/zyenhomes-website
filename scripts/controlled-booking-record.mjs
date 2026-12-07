@@ -205,13 +205,13 @@ export async function openControlledBookingStore({account,token,transport}={}){
         throw Error("plater_inquiry_audit_not_empty");
       return Object.freeze({...record,requestId:requestId,syncStatus:"pending",attemptCount:0,auditRows:0});
   }
-  async function reconcilePlaterInquiry({runId}={},q,requestId){
+  async function reconcilePlaterInquiry({runId}={},q,requestId,booking=PLATER_TEST_BOOKING){
       if(!/^[1-9][0-9]{0,19}$/.test(runId??""))throw Error("plater_reconciliation_run_invalid");
       const rr=await query(READ_RECORD_SQL,[requestId]);
       const r=rr.results[0];
       if(rr.results.length!==1||r.request_id!==requestId||r.property_id!=="109-plater"||
-         r.check_in!==PLATER_TEST_BOOKING.checkIn||r.check_out!==PLATER_TEST_BOOKING.checkOut||
-         r.guests!==PLATER_TEST_BOOKING.guests||r.guesty_quote_id!==q.quoteId||
+         r.check_in!==booking.checkIn||r.check_out!==booking.checkOut||
+         r.guests!==booking.guests||r.guesty_quote_id!==q.quoteId||
          r.quote_total_cents!==q.totalCents||r.quote_currency!==q.currency||
          !Number.isSafeInteger(r.guesty_sync_attempt_count)||r.guesty_sync_attempt_count<0)
         throw Error("plater_reconciliation_booking_mismatch");
@@ -317,6 +317,9 @@ export async function openControlledBookingStore({account,token,transport}={}){
     },
     reconcilePlaterInquiry:input=>reconcilePlaterInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID),
     inspectPlaterClaimGuard,
+    reconcilePlaterJan10Inquiry:()=>reconcilePlaterInquiry(
+      {runId:"47875375620"},APPROVED_PLATER_JAN10_QUOTE,PLATER_JAN10_REQUEST_ID,PLATER_JAN10_TEST_BOOKING
+    ),
     reconcileFreshPlaterInquiry:input=>reconcilePlaterInquiry(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID),
     async inspectApprovedQuote({expected,now=Date.now()}={}){
       const status=await preflight();

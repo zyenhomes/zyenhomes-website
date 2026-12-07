@@ -1089,7 +1089,7 @@ jobs:
           console.log(JSON.stringify(record));
           JS
   reconcile_plater_inquiry:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (inputs.confirmation == format('RECONCILE_PLATER_INQUIRY {0} 6b142172a04439a5a93b681b 47590719178', github.sha) || inputs.confirmation == format('RECONCILE_FRESH_PLATER_INQUIRY {0} 6b158e9264f265543363ccd0 47681955685', github.sha) || inputs.confirmation == format('VERIFY_PLATER_CLAIM_GUARD {0} 6b158e9264f265543363ccd0 47681955685', github.sha)) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (inputs.confirmation == format('RECONCILE_PLATER_INQUIRY {0} 6b142172a04439a5a93b681b 47590719178', github.sha) || inputs.confirmation == format('RECONCILE_FRESH_PLATER_INQUIRY {0} 6b158e9264f265543363ccd0 47681955685', github.sha) || inputs.confirmation == format('RECONCILE_PLATER_JAN10_INQUIRY {0} 6b16040379a3f3c72b9e05f2 47875375620', github.sha) || inputs.confirmation == format('VERIFY_PLATER_CLAIM_GUARD {0} 6b158e9264f265543363ccd0 47681955685', github.sha)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1124,14 +1124,15 @@ jobs:
           node --input-type=module <<'JS'
           import {execFileSync} from "node:child_process";
           import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
-          import {APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE} from "./scripts/controlled-booking-identity.mjs";
+          import {APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE,APPROVED_PLATER_JAN10_QUOTE} from "./scripts/controlled-booking-identity.mjs";
           const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
           const fresh=process.env.APPROVAL==="RECONCILE_FRESH_PLATER_INQUIRY "+head+" "+APPROVED_FRESH_PLATER_QUOTE.quoteId+" 47681955685";
+          const jan10=process.env.APPROVAL==="RECONCILE_PLATER_JAN10_INQUIRY "+head+" "+APPROVED_PLATER_JAN10_QUOTE.quoteId+" 47875375620";
           const guard=process.env.APPROVAL==="VERIFY_PLATER_CLAIM_GUARD "+head+" "+APPROVED_FRESH_PLATER_QUOTE.quoteId+" 47681955685";
           const original=process.env.APPROVAL==="RECONCILE_PLATER_INQUIRY "+head+" "+APPROVED_PLATER_QUOTE.quoteId+" 47590719178";
           if(head!==process.env.GITHUB_SHA||!/^[a-f0-9]{40}$/.test(head)||process.env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
              process.env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||process.env.GITHUB_RUN_ATTEMPT!=="1"||
-             (!fresh&&!original&&!guard))
+             (!fresh&&!original&&!guard&&!jan10))
             throw Error("plater_reconciliation_approval_required");
           const store=await openControlledBookingStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:(url,options)=>{
@@ -1140,7 +1141,7 @@ jobs:
               return fetch(url,options);
             }
           });
-          const result=guard?await store.inspectPlaterClaimGuard():fresh?await store.reconcileFreshPlaterInquiry({runId:"47681955685"}):await store.reconcilePlaterInquiry({runId:"47590719178"});
+          const result=jan10?await store.reconcilePlaterJan10Inquiry():guard?await store.inspectPlaterClaimGuard():fresh?await store.reconcileFreshPlaterInquiry({runId:"47681955685"}):await store.reconcilePlaterInquiry({runId:"47590719178"});
           console.log(JSON.stringify(result));
           JS
   link_fresh_controlled_quote:

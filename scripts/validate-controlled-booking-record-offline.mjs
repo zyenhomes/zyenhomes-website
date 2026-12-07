@@ -306,6 +306,23 @@ console.log("PASS: fresh 109 Plater booking is inserted once and preserves run 1
     f.db.prepare("UPDATE booking_requests SET property_id=?,check_in=?,check_out=?,guesty_sync_claim_token=? WHERE request_id=?")
       .run(row.property_id,row.check_in,row.check_out,"fixture-claim",prior.request_id);
     await assert.rejects(()=>store.verifyPlaterJan10PreparedInquiry({guest:input.guest}),/fresh_inquiry_duplicate_claim_blocked/);
+    const writes=f.writes();
+    const unchanged={requestId:PLATER_JAN10_REQUEST_ID,quoteId:q.quoteId,syncStatus:"pending",attemptCount:0,auditRows:0,audit:[]};
+    assert.deepEqual(await store.reconcilePlaterJan10Inquiry(),unchanged);
+    f.db.prepare(`INSERT INTO guesty_inquiry_sync_attempts
+      (attempt_id,request_id,claim_token,outcome)
+      VALUES(?,?,?,'uncertain')`).run("attempt-47875375620",PLATER_JAN10_REQUEST_ID,"jan10-fixture-claim");
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_status='manual_review',guesty_sync_attempt_count=1 WHERE request_id=?")
+      .run(PLATER_JAN10_REQUEST_ID);
+    Date.now=()=>Date.parse(q.expiresAt)+60000;
+    assert.deepEqual(await store.reconcilePlaterJan10Inquiry(),{
+      ...unchanged,syncStatus:"manual_review",attemptCount:1,auditRows:1,
+      audit:[{matchesRun:true,outcome:"uncertain",guestyReferenceRecorded:false,completed:false}]
+    });
+    f.db.prepare("UPDATE booking_requests SET check_out=? WHERE request_id=?").run("2027-01-20",PLATER_JAN10_REQUEST_ID);
+    await assert.rejects(()=>store.reconcilePlaterJan10Inquiry(),/plater_reconciliation_booking_mismatch/);
+    assert.equal(f.writes(),writes);
+    Date.now=()=>now;
   }finally{
     Date.now=originalClock;
     f.db.close();
