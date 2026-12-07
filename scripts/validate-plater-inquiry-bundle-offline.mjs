@@ -14,6 +14,8 @@ const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
 assert.deepEqual([booking.checkIn,booking.checkOut],["2027-01-10","2027-01-12"]);
 assert.equal(receipt.mode,"plater-inquiry-worker-oauth");
 const {default:worker}=await import(pathToFileURL(join(dir,"bundle",receipt.entry)));
+const {restrictControlledTransport}=await import(pathToFileURL(join(dir,"source","cloudflare","guesty-nonblocking-activation-policy.js")));
+const {quoteReadUrl}=await import(pathToFileURL(join(dir,"source","cloudflare","guesty-controlled-quote-read.js")));
 const {buildControlledApproval}=await import(pathToFileURL(join(dir,"source","scripts","controlled-inquiry-invocation.mjs")));
 const endpoint="https://open-api.guesty.com";
 const ingress="https://isolated.example.invalid/internal/inquiry-test";
@@ -24,6 +26,23 @@ const approval=buildControlledApproval({
  record:quote,expectedQuoteId:quote.quoteId,expectedRatePlanId:quote.ratePlanId,expectedTotalCents:quote.totalCents,
  requestId:PLATER_JAN10_REQUEST_ID,guest,runId:"123",deadline:receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE,now
 });
+const deniedCalls=[];
+const policy=restrictControlledTransport({
+ env:{...receipt.flags,GUESTY_OPEN_API_CLIENT_ID:"fixture-client",GUESTY_OPEN_API_CLIENT_SECRET:"fixture-secret"},
+ approval,clock:()=>now,transport:async(url,{method})=>{deniedCalls.push([method,url]);return Response.json({});}
+});
+await policy(endpoint+"/oauth2/token",{
+ method:"POST",redirect:"error",headers:{"Content-Type":"application/x-www-form-urlencoded"},
+ body:"grant_type=client_credentials&scope=open-api&client_id=fixture-client&client_secret=fixture-secret"
+});
+await policy(quoteReadUrl(quote.quoteId),{method:"GET",redirect:"error"});
+await assert.rejects(()=>policy(endpoint+"/v1/reservations-v3/quote",{
+ method:"POST",redirect:"error",body:JSON.stringify({
+  quoteId:quote.quoteId,status:"inquiry",ratePlanId:quote.ratePlanId,ignoreCalendar:false,ignoreTerms:false,
+  ignoreBlocks:false,guest:{firstName:"Zyen",lastName:"Test",email:"wrong@example.invalid",phones:[guest.phone]}
+ })
+}),{reason:"submission_policy_denied"});
+assert.deepEqual(deniedCalls,[["POST",endpoint+"/oauth2/token"],["GET",quoteReadUrl(quote.quoteId)]]);
 const migrationPaths=["migrations/0001_booking_requests.sql","migrations/0003_booking_request_guesty_quote_id.sql",
  "migrations/0004_guesty_inquiry_sync_claims.sql","migrations/0005_booking_request_idempotency.sql",
  "isolated-migrations/0001_controlled_quote_attempt.sql"];
@@ -74,7 +93,7 @@ function request(token=ingressToken,body=approval){
 const realFetch=globalThis.fetch,realNow=Date.now;
 try{
  Date.now=()=>now;
- for(const scenario of ["verified","quote_mismatch","upstream_503","lost_response"]){
+ for(const scenario of ["verified","quote_mismatch","upstream_503","lost_response","redirect","timeout"]){
   const sqlite=new DatabaseSync(":memory:");
   try{
    seed(sqlite);
@@ -92,6 +111,9 @@ try{
      assert.equal(body.status,"inquiry");
      assert.equal(body.ratePlanId,quote.ratePlanId);
      assert.ok(["ignoreTerms","ignoreBlocks","ignoreCalendar"].every(key=>body[key]===false));
+     assert.equal(options.redirect,"manual");
+     if(scenario==="redirect")return new Response(null,{status:307,headers:{location:"https://redirect.example.invalid/"}});
+     if(scenario==="timeout")throw new DOMException("synthetic timeout","TimeoutError");
      if(scenario==="lost_response")throw Error("synthetic disconnect after submission");
      if(scenario==="upstream_503")return Response.json({message:"fixture upstream error"},{status:503});
      return Response.json({reservationId,status:"inquiry",quoteId:quote.quoteId,unitTypeId:booking.listingId},{status:201});
@@ -122,7 +144,8 @@ try{
    }
    const verified=scenario==="verified";
    const outcome=verified?"manual_review":"uncertain";
-   const reason=verified?null:scenario==="upstream_503"?"submission_upstream_5xx":"submission_transport_failed";
+   const reason={verified:null,upstream_503:"submission_upstream_5xx",lost_response:"submission_transport_failed",
+    redirect:"submission_redirect_denied",timeout:"submission_network_timeout"}[scenario];
    assert.equal(response.status,202,JSON.stringify(result));
    assert.deepEqual([result.state,result.auditRecorded,result.reconciled,result.reason,result.retryAutomatically],
     [outcome,true,verified,reason,false]);
@@ -144,4 +167,4 @@ try{
  globalThis.fetch=realFetch;
  Date.now=realNow;
 }
-console.log("PASS: compiled Plater Worker authenticates, claims once, verifies a matching inquiry, rejects the original approval, and performs no inquiry POST after a rejected quote read");
+console.log("PASS: compiled Plater Worker authenticates, claims once, verifies a matching inquiry, rejects the original approval, rejects redirects without following them, distinguishes a timeout from a transport failure, and makes zero inquiry POSTs after a rejected quote read");

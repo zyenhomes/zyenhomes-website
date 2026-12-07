@@ -1,4 +1,4 @@
-import {assertInquiryOnly,verifyV3InquiryResponse} from "./guesty-nonblocking-contract.js";
+import {assertInquiryOnly,verifyV3InquiryResponse,SubmissionTransportError} from "./guesty-nonblocking-contract.js";
 // Unwired execution candidate. No default fetch and no live execution.
 import {INQUIRY_URL,LIVE_TEST_TRANSPORT_ENABLED} from "./guesty-nonblocking-live-test-candidate.js";
 import {classifyGuestyInquiryResponse} from "../scripts/guesty-inquiry-submission-adapter-offline.mjs";
@@ -29,12 +29,13 @@ export async function executeWithInjectedTransport({body,token,transport,expecte
  return {...checked,reference:checked.reference??classifyGuestyInquiryResponse({status:response.status,body:payload}).reference,
   ...(checked.state!=="needs_verification"?{reason:"submission_response_unverified"}:{})};
  }
+ if(response.status>=300&&response.status<400)return {...classifyGuestyInquiryResponse({transportError:true}),reason:"submission_redirect_denied"};
  const result=classifyGuestyInquiryResponse({status:response.status,body:payload});
  if(result.state==="needs_verification")return result;
  const reason=!Number.isInteger(response.status)?"submission_status_missing":
    response.status>=500?"submission_upstream_5xx":
    response.status>=200&&response.status<300?"submission_response_unverified":"submission_http_rejected";
  return {...result,reason};
- }catch{return {...classifyGuestyInquiryResponse({transportError:true}),reason:"submission_transport_failed"};}
+ }catch(error){return {...classifyGuestyInquiryResponse({transportError:true}),reason:error instanceof SubmissionTransportError?error.reason:"submission_transport_failed"};}
  finally{deadline?.dispose();}
 }

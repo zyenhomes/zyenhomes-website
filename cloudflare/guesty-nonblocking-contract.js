@@ -23,9 +23,17 @@ export function assertInquiryOnly(body){
  if(!["firstName","lastName","email"].every(k=>typeof body.guest[k]==="string"&&body.guest[k].trim())||!Array.isArray(body.guest.phones)||!body.guest.phones.length||!body.guest.phones.every(v=>typeof v==="string"&&/^\+[1-9]\d{7,14}$/.test(v)))throw Error("unsafe_guest");
 }
 
+// Only policy-generated failures may supply these submission diagnostics.
+export class SubmissionTransportError extends Error {
+ constructor(reason,message="controlled_transport_denied"){
+  super(message);
+  this.reason=reason;
+ }
+}
+
 export const INQUIRY_OUTCOME_REASONS=Object.freeze([
  "submission_preflight_failed","submission_window_elapsed","submission_execution_failed",
- "submission_transport_failed","submission_status_missing","submission_upstream_5xx",
+ "submission_transport_failed","submission_policy_denied","submission_network_timeout","submission_redirect_denied","submission_status_missing","submission_upstream_5xx",
  "submission_http_rejected","submission_response_unverified",
  "reservation_read_failed","reservation_identity_unverified","outcome_write_unverified"
 ]);

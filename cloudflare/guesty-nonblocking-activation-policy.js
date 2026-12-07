@@ -4,7 +4,7 @@ import {V2_ID,isV2Approval} from "../scripts/v2-inquiry-identity.mjs";
 // The authenticated route's existing hard gates remain false.
 import {APPROVED_QUOTE} from "../scripts/controlled-booking-identity.mjs";
 import {assertControlledApproval,assertControlledEnvironment} from "./guesty-nonblocking-controlled-guard.js";
-import {assertInquiryOnly} from "./guesty-nonblocking-contract.js";
+import {assertInquiryOnly,SubmissionTransportError} from "./guesty-nonblocking-contract.js";
 import {boundedSignal,quoteReadUrl} from "./guesty-controlled-quote-read.js";
 export {boundedSignal};
 export const MAX_ACTIVATION_MS=900000;
@@ -39,12 +39,20 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
  let tokenSent=!!handoff,quoteRead=false,submitted=false,reservationRead=false;
  return async function request(url,options={}){
    const oauth=url===tokenUrl;
-   if(handoff){if(oauth)denyOAuth("sequence");validateHandoff({...handoff,approval,now:clock()});if(new Headers(options.headers).get("authorization")!=="Bearer "+handoff.token)throw Error("v2_handoff_bearer_mismatch");}
+   const inquiryPost=url===submitUrl&&options.method==="POST";
+   const deny=()=>{throw inquiryPost?new SubmissionTransportError("submission_policy_denied"):Error("controlled_transport_denied");};
+   if(handoff){
+     if(oauth)denyOAuth("sequence");
+     try{
+       validateHandoff({...handoff,approval,now:clock()});
+       if(new Headers(options.headers).get("authorization")!=="Bearer "+handoff.token)throw Error("v2_handoff_bearer_mismatch");
+     }catch(e){if(inquiryPost)deny();throw e;}
+   }
    const now=clock();let end;
-   try{end=assertActivationWindow(env,approval,now)}catch(e){if(oauth)denyOAuth("window");throw e;}
+   try{end=assertActivationWindow(env,approval,now)}catch(e){if(oauth)denyOAuth("window");if(inquiryPost)deny();throw e;}
    const remaining=end-now;
-   if(remaining<1000){if(oauth)denyOAuth("window");throw Error("controlled_transport_denied");}
-   if(options.redirect!=="error"){if(oauth)denyOAuth("redirect");throw Error("controlled_transport_denied");}
+   if(remaining<1000){if(oauth)denyOAuth("window");deny();}
+   if(options.redirect!=="error"){if(oauth)denyOAuth("redirect");deny();}
    if(oauth&&options.method!=="POST")denyOAuth("method");
    if(oauth&&(tokenSent||submitted))denyOAuth("sequence");
    const exactQuoteGet=url===quoteReadUrl(approval.quoteId)&&options.method==="GET";
@@ -63,26 +71,26 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
    }else if(exactQuoteGet&&tokenSent&&!quoteRead&&!submitted&&options.body===undefined){
      quoteRead=true;
    }else if(url===submitUrl&&options.method==="POST"&&tokenSent&&quoteRead&&!submitted){
-     const body=JSON.parse(options.body);
-     assertInquiryOnly(body);
+     let body;
+     try{body=JSON.parse(options.body);assertInquiryOnly(body);}catch{deny();}
      if(body.quoteId!==approval.quoteId||body.ratePlanId!==approval.ratePlanId||
        body.guest.firstName!=="Zyen"||body.guest.lastName!=="Test"||
        body.guest.email!==approval.guestEmail||body.guest.phones.length!==1||
-       body.guest.phones[0]!==approval.guestPhone)throw Error("controlled_transport_denied");
+       body.guest.phones[0]!==approval.guestPhone)deny();
      submitted=true; // Consumed before transport, even if the result is uncertain.
    }else if(options.method==="GET"&&submitted&&!reservationRead&&options.body===undefined){
      const u=new URL(url),id=u.searchParams.get("reservationIds");
      if(u.origin!==origin||u.pathname!=="/v1/reservations-v3"||!id||!/^[a-f0-9]{24}$/i.test(id)||
        [...u.searchParams.keys()].sort().join(",")!=="applyGuestFacingMerges,includePaymentsTemplate,mergeAccommodationFarePriceComponents,reservationIds"||
        ["applyGuestFacingMerges","includePaymentsTemplate","mergeAccommodationFarePriceComponents"].some(k=>u.searchParams.get(k)!=="false"))
-       throw Error("controlled_transport_denied");
+       deny();
      reservationRead=true;
-   }else throw Error("controlled_transport_denied");
+   }else deny();
    let deadline;
-   try{deadline=boundedSignal(Math.min(15000,remaining));}catch{if(oauth)denyOAuth("timeout_setup");throw Error("controlled_transport_denied");}
+   try{deadline=boundedSignal(Math.min(15000,remaining));}catch{if(oauth)denyOAuth("timeout_setup");if(inquiryPost)throw new SubmissionTransportError("submission_preflight_failed");deny();}
    try{
      // Never follow a redirect or return its headers or body.
-     const classifyRedirect=oauth||exactQuoteGet;
+     const classifyRedirect=oauth||exactQuoteGet||inquiryPost;
      const response=await transport(url,{...options,redirect:classifyRedirect?"manual":"error",signal:deadline.signal});
      if(classifyRedirect&&response?.status>=300&&response.status<400)return {ok:false,status:response.status};
      // Consume the bounded response before disposing the timer; preserve status and JSON interface.
@@ -94,6 +102,9 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
      return response;
    }catch(e){
      if(oauth)throw Error(deadline.signal.aborted||e?.name==="TimeoutError"||e?.name==="AbortError"?"controlled_oauth_network_timeout":"controlled_oauth_network_failure");
+     if(inquiryPost)throw new SubmissionTransportError(
+       deadline.signal.aborted||e?.name==="TimeoutError"||e?.name==="AbortError"?"submission_network_timeout":"submission_transport_failed"
+     );
      throw e;
    }finally{deadline.dispose();}
 
