@@ -9,7 +9,7 @@ import {APPROVED_PLATER_QUOTE,APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSU
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,PLATER_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {CLAIM_FRESH_PLATER_QUOTE_SQL,FRESH_PLATER_QUOTE_TEST_KEY,runClaimedFreshPlaterQuote,PLATER_QUOTE_TEST_KEY,runClaimedPlaterQuote,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
+import {runClaimedPlaterJan10Quote,PLATER_JAN10_QUOTE_TEST_KEY,CLAIM_FRESH_PLATER_QUOTE_SQL,FRESH_PLATER_QUOTE_TEST_KEY,runClaimedFreshPlaterQuote,PLATER_QUOTE_TEST_KEY,runClaimedPlaterQuote,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
   CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,
   REPLACEMENT_QUOTE_TEST_KEY,FRESH_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE,createIsolatedFreshQuoteStore,
   CLAIM_NEXT_QUOTE_SQL,NEXT_QUOTE_TEST_KEY,CONSUMED_INQUIRY_CLOSURE,createIsolatedNextQuoteStore,
@@ -640,3 +640,32 @@ console.log("PASS: isolated 109 Plater claim validates exact listing, dates and 
   f.db.close();
 }
 console.log("PASS: fresh Plater quote requires the exact expired prior audit and preserves existing records");
+
+{
+  const f=fixture();
+  let requests=0;
+  const transport=async(url,options)=>{
+    if(url.startsWith(root))return f.options.transport(url,options);
+    requests++;
+    assert.equal(new URL(url).pathname,"/v1/quotes");
+    assert.equal(options.method,"POST");
+    const body=JSON.parse(options.body);
+    assert.deepEqual([body.listingId,body.checkInDateLocalized,body.checkOutDateLocalized,body.guestsCount],
+      [PLATER_TEST_BOOKING.listingId,"2027-01-10","2027-01-12",6]);
+    return {ok:true,json:async()=>({...quote(),unitTypeId:body.listingId,
+      checkInDateLocalized:body.checkInDateLocalized,checkOutDateLocalized:body.checkOutDateLocalized})};
+  };
+  f.db.prepare(CLAIM_QUOTE_SQL).get(PLATER_QUOTE_TEST_KEY,"99",sha);
+  const read=f.db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?");
+  const prior=read.get(PLATER_QUOTE_TEST_KEY);
+  const input={...f.input,...f.options,transport};
+  const results=await Promise.allSettled([runClaimedPlaterJan10Quote(input),
+    runClaimedPlaterJan10Quote({...input,runId:"101",commitSha:otherSha})]);
+  assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
+  assert.equal(f.counts().authCalls,1);
+  assert.equal(requests,1);
+  assert.deepEqual(read.get(PLATER_QUOTE_TEST_KEY),prior);
+  assert.equal(read.get(PLATER_JAN10_QUOTE_TEST_KEY).state,"verified");
+  f.db.close();
+}
+console.log("PASS: January 10–12 Plater quote is pinned, independent and single-use");

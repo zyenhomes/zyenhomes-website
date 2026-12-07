@@ -766,7 +766,7 @@ jobs:
           console.log("Invoice breakdown (CAD cents; labels require manual review): "+JSON.stringify(quote.invoiceBreakdown));
           JS
   create_plater_controlled_quote:
-    # Disabled pending explicit approval for one fresh 109 Plater quote after run #140.
+    # Disabled pending explicit approval for one 109 Plater quote for January 10–12, 2027.
     if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_PLATER_CONTROLLED_GUESTY_QUOTE {0}', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -819,9 +819,9 @@ jobs:
           node scripts/authorize-controlled-quote.mjs --plater
           node --experimental-default-type=module <<'JS'
           import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
-          import {runClaimedFreshPlaterQuote} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {runClaimedPlaterJan10Quote} from "./scripts/controlled-guesty-quote-claim.mjs";
 
-          const quote=await runClaimedFreshPlaterQuote({
+          const quote=await runClaimedPlaterJan10Quote({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,
             token:process.env.CLOUDFLARE_API_TOKEN,
             runId:process.env.GITHUB_RUN_ID,commitSha:process.env.GITHUB_SHA,

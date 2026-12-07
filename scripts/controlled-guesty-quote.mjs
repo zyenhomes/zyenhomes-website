@@ -10,8 +10,12 @@ export const TEST_BOOKING=Object.freeze({
 
 export const PLATER_TEST_BOOKING=Object.freeze({...TEST_BOOKING,listingId:"69140412df75040043bc8c0d"});
 
+export const PLATER_JAN10_TEST_BOOKING=Object.freeze({
+  ...PLATER_TEST_BOOKING,checkIn:"2027-01-10",checkOut:"2027-01-12"
+});
+
 export function validateControlledQuote(raw,now=Date.now(),expected=TEST_BOOKING){
-  if(expected!==TEST_BOOKING&&expected!==PLATER_TEST_BOOKING)throw Error("unsupported_quote_booking");
+  if(expected!==TEST_BOOKING&&expected!==PLATER_TEST_BOOKING&&expected!==PLATER_JAN10_TEST_BOOKING)throw Error("unsupported_quote_booking");
   const quote=raw?.results??raw;
 
   if(!quote||
@@ -72,7 +76,7 @@ export async function createControlledQuote({
      typeof transport!=="function")
     throw Error("missing_quote_transport");
 
-  if(booking!==TEST_BOOKING&&booking!==PLATER_TEST_BOOKING)throw Error("unsupported_quote_booking");
+  if(booking!==TEST_BOOKING&&booking!==PLATER_TEST_BOOKING&&booking!==PLATER_JAN10_TEST_BOOKING)throw Error("unsupported_quote_booking");
 
   const response=await transport(
     "https://open-api.guesty.com/v1/quotes?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false",
