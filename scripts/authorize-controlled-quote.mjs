@@ -10,6 +10,9 @@ export function authorizeReplacementQuote(env,head){
 export function authorizePlaterQuote(env,head){
  return authorizeQuoteCommand(env,head,"CREATE_ONE_PLATER_CONTROLLED_GUESTY_QUOTE");
 }
+export function authorizePlaterJan10QuoteOnly(env,head){
+ return authorizeQuoteCommand(env,head,"CREATE_ONE_PLATER_JAN10_QUOTE_ONLY");
+}
 function authorizeQuoteCommand(env,head,command){
  if(!/^[a-f0-9]{40}$/.test(head??"")||env.GITHUB_SHA!==head||
     env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
@@ -27,6 +30,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   authorizeReplacementQuote(process.env,git.stdout.trim());
  }else if(args.length===1&&args[0]==="--plater"){
   authorizePlaterQuote(process.env,git.stdout.trim());
+ }else if(args.length===1&&args[0]==="--plater-jan10-quote-only"){
+  authorizePlaterJan10QuoteOnly(process.env,git.stdout.trim());
  }else if(args.length===0){
   authorizeQuote(process.env,git.stdout.trim());
  }else{

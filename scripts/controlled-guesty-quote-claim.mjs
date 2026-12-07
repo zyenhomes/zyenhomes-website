@@ -178,6 +178,13 @@ export async function runClaimedPlaterJan10Quote({account,token,transport,...inp
   return runClaimedControlledQuote({...input,store,transport,booking:PLATER_JAN10_TEST_BOOKING});
 }
 
+export const PLATER_JAN10_QUOTE_ONLY_TEST_KEY="quote-109-plater-20270110-20270112-6-v2";
+
+export async function runClaimedPlaterJan10QuoteOnly({account,token,transport,...input}={}){
+  const store=await openQuoteStore({account,token,transport},PLATER_JAN10_QUOTE_ONLY_TEST_KEY,CLAIM_QUOTE_SQL,[]);
+  return runClaimedControlledQuote({...input,store,transport,booking:PLATER_JAN10_TEST_BOOKING});
+}
+
 function auditIdentity(key,quote){
   return [key,quote.quoteId,quote.expiresAt,quote.sourceRun,quote.sourceCommit,
     quote.ratePlanId,quote.currency,String(quote.totalCents)];
