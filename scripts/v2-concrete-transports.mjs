@@ -6,7 +6,7 @@ import {createHash} from "node:crypto";
 import {DB,TARGET,BASELINE_VERSION,FLAGS} from "./nonblocking-upload-preflight.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
 import {SECRET_SOURCE,verifySecretSource} from "./controlled-activation-artifact.mjs";
-import {APPROVED_PLATER_QUOTE,APPROVED_FRESH_PLATER_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_PLATER_QUOTE,APPROVED_PLATER_JAN10_QUOTE,APPROVED_FRESH_PLATER_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {openControlledBookingStore} from "./controlled-booking-record.mjs";
 import {verifyPairedInquiryPrivacy} from "./isolated-privacy-settings.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
@@ -76,7 +76,7 @@ function openCloudflareV2({account,token,transport,clock=Date.now,plater=false},
  }
  async function readback({ratePlanId,guest}){
  if(fresh){
-  if(ratePlanId!==(plater?APPROVED_FRESH_PLATER_QUOTE:VERIFIED_FRESH_QUOTE).ratePlanId)throw Error("fresh_inquiry_rate_plan_invalid");
+  if(ratePlanId!==(plater?APPROVED_PLATER_JAN10_QUOTE:VERIFIED_FRESH_QUOTE).ratePlanId)throw Error("fresh_inquiry_rate_plan_invalid");
   const store=await openControlledBookingStore({account,token,transport:async(url,options)=>{
    if(options.method==="POST"){
     const sql=JSON.parse(options.body).sql;
@@ -85,7 +85,7 @@ function openCloudflareV2({account,token,transport,clock=Date.now,plater=false},
    }else if(options.method!=="GET")throw Error("fresh_inquiry_read_only_method_required");
    return transport(url,options);
   }});
-  if(plater)return store.verifyFreshPlaterPreparedInquiry({guest,now:clock()});
+  if(plater)return store.verifyPlaterJan10PreparedInquiry({guest,now:clock()});
   const audit=await store.inspectInquiryAudit();
   if(audit.syncStatus!=="pending"||audit.attemptCount!==0||audit.audit.length!==0)
    throw Error("fresh_inquiry_attempt_exists");
@@ -94,7 +94,7 @@ function openCloudflareV2({account,token,transport,clock=Date.now,plater=false},
  await metadata();const db=binding();return verifyV2Readback({audit:await db.prepare("SELECT * FROM controlled_quote_attempts WHERE test_key=?").bind(V2_KEY).first(),record:await db.prepare("SELECT * FROM booking_requests WHERE request_id=?").bind(V2_REQUEST).first(),attempts:(await db.prepare("SELECT attempt_id FROM guesty_inquiry_sync_attempts WHERE request_id=?").bind(V2_REQUEST).all()).results,ratePlanId,guest,now:clock()});}
  async function checkRecovery(id){const v=await request(worker+"/versions/"+id);const b=v.resources?.bindings;if(v.id!==id||!Array.isArray(b)||b.filter(x=>x.type==="d1").length!==1||!b.some(x=>x.name==="ISOLATED_BOOKING_DB"&&x.id===DB)||Object.entries(FLAGS).some(([k,val])=>!b.some(x=>x.name===k&&x.type==="plain_text"&&x.text===val)))throw Error("v2_recovery_invalid");}
  async function verifyRestore(){await checkRecovery(DISABLED_ACTIVE);await checkRecovery(BASELINE_VERSION);const v=await request(versions+"/"+DISABLED_ACTIVE+"?include=modules");if(v.id!==DISABLED_ACTIVE||v.modules?.length!==1||sha(Buffer.from(v.modules[0].content_base64,"base64"))!==RESTORE_SHA)throw Error("v2_recovery_checksum_invalid");}
- async function verifyCandidate({candidate,checksum,flags,entry="guesty-nonblocking-isolated-worker-candidate.js"}){if(!uuid.test(candidate??"")||[DISABLED_ACTIVE,BASELINE_VERSION,SECRET_SOURCE].includes(candidate)||! /^[a-f0-9]{64}$/.test(checksum??"")||!(fresh?[VERIFIED_FRESH_QUOTE.quoteId,APPROVED_FRESH_PLATER_QUOTE.quoteId,APPROVED_PLATER_QUOTE.quoteId]:[e.quoteId]).includes(flags?.GUESTY_CONTROLLED_V2_QUOTE_ID))throw Error("v2_candidate_invalid");const v=await request(versions+"/"+candidate+"?include=modules");if(v.id!==candidate||v.main_module!==entry||v.modules?.length!==1||v.modules[0].name!==v.main_module||sha(Buffer.from(v.modules[0].content_base64,"base64"))!==checksum)throw Error("v2_candidate_checksum_invalid");const b=v.bindings;if(!Array.isArray(b)||new Set(b.map(x=>x.name)).size!==b.length||b.some(x=>!["d1","plain_text","secret_text"].includes(x.type))||b.filter(x=>x.type==="d1").length!==1||!b.some(x=>x.name==="ISOLATED_BOOKING_DB"&&x.id===DB)||Object.entries(flags).some(([k,val])=>!b.some(x=>x.name===k&&x.type==="plain_text"&&x.text===val))||!["GUESTY_OPEN_API_CLIENT_ID","GUESTY_OPEN_API_CLIENT_SECRET","GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN"].every(k=>b.some(x=>x.name===k&&x.type==="secret_text")))throw Error("v2_candidate_bindings_invalid");return true;}
+ async function verifyCandidate({candidate,checksum,flags,entry="guesty-nonblocking-isolated-worker-candidate.js"}){if(!uuid.test(candidate??"")||[DISABLED_ACTIVE,BASELINE_VERSION,SECRET_SOURCE].includes(candidate)||! /^[a-f0-9]{64}$/.test(checksum??"")||!(fresh?[VERIFIED_FRESH_QUOTE.quoteId,APPROVED_PLATER_JAN10_QUOTE.quoteId,APPROVED_FRESH_PLATER_QUOTE.quoteId,APPROVED_PLATER_QUOTE.quoteId]:[e.quoteId]).includes(flags?.GUESTY_CONTROLLED_V2_QUOTE_ID))throw Error("v2_candidate_invalid");const v=await request(versions+"/"+candidate+"?include=modules");if(v.id!==candidate||v.main_module!==entry||v.modules?.length!==1||v.modules[0].name!==v.main_module||sha(Buffer.from(v.modules[0].content_base64,"base64"))!==checksum)throw Error("v2_candidate_checksum_invalid");const b=v.bindings;if(!Array.isArray(b)||new Set(b.map(x=>x.name)).size!==b.length||b.some(x=>!["d1","plain_text","secret_text"].includes(x.type))||b.filter(x=>x.type==="d1").length!==1||!b.some(x=>x.name==="ISOLATED_BOOKING_DB"&&x.id===DB)||Object.entries(flags).some(([k,val])=>!b.some(x=>x.name===k&&x.type==="plain_text"&&x.text===val))||!["GUESTY_OPEN_API_CLIENT_ID","GUESTY_OPEN_API_CLIENT_SECRET","GUESTY_CONTROLLED_INQUIRY_ACCESS_TOKEN"].every(k=>b.some(x=>x.name===k&&x.type==="secret_text")))throw Error("v2_candidate_bindings_invalid");return true;}
  async function setTraffic(target){const x=await request(worker+"/deployments","POST",{strategy:"percentage",versions:[{version_id:target,percentage:100}]});if(!x.id||(await traffic()).version!==target)throw Error("v2_traffic_uncertain_do_not_retry");}
  function operations({candidate,checksum,flags,guest,ratePlanId,inquiryToken,runtimeTransport,privacyTransition,mode="inquiry"}){
  let attempted=false,restored=false,stable=null;

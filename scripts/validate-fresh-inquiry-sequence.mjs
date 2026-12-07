@@ -3,21 +3,21 @@ import {freshInquiryFailureCode} from "./execute-fresh-controlled-inquiry.mjs";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {APPROVED_FRESH_PLATER_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_PLATER_JAN10_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
-import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY,FRESH_PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY,PLATER_JAN10_REQUEST_ID} from "./controlled-booking-record.mjs";
 
-import {FRESH_PLATER_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {PLATER_TEST_BOOKING,TEST_BOOKING} from "./controlled-guesty-quote.mjs";
+import {PLATER_JAN10_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {PLATER_JAN10_TEST_BOOKING,TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 const dir=process.argv[2];
 const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
 const plater=receipt.mode==="plater-inquiry-worker-oauth";
-const quote=plater?APPROVED_FRESH_PLATER_QUOTE:VERIFIED_FRESH_QUOTE;
+const quote=plater?APPROVED_PLATER_JAN10_QUOTE:VERIFIED_FRESH_QUOTE;
 const bundle=readFileSync(join(dir,"bundle",receipt.entry));
 const {runFreshInquirySequence}=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
 const {V2_ID}=await import(pathToFileURL(join(dir,"source","scripts","v2-inquiry-identity.mjs")));
-assert.equal(V2_ID.testKey,plater?FRESH_PLATER_QUOTE_TEST_KEY:FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
+assert.equal(V2_ID.testKey,plater?PLATER_JAN10_QUOTE_TEST_KEY:FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
 const start=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START);
 const cutoff=receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE;
 for(const scenario of ["success","window already open","window too late","network","rejected","redacted","pre-post stop","deploy","unstable","audit","restore","wrong booking","bad bundle"]){
@@ -41,9 +41,9 @@ for(const scenario of ["success","window already open","window too late","networ
    assert.equal(new URL(url).pathname,"/internal/inquiry-test");
    assert.equal(options.method,"POST");
    approval=JSON.parse(options.body);
-   assert.equal(approval.requestId,plater?FRESH_PLATER_REQUEST_ID:CONTROLLED_REQUEST_ID);
+   assert.equal(approval.requestId,plater?PLATER_JAN10_REQUEST_ID:CONTROLLED_REQUEST_ID);
    assert.equal(approval.propertyId,plater?"109-plater":"149-tyrolean");
-   assert.equal(approval.listingId,(plater?PLATER_TEST_BOOKING:TEST_BOOKING).listingId);
+   assert.equal(approval.listingId,(plater?PLATER_JAN10_TEST_BOOKING:TEST_BOOKING).listingId);
    assert.equal(approval.quoteId,quote.quoteId);
    assert.equal(approval.quoteExpiresAt,quote.expiresAt);
    if(scenario==="network")throw Error("network");
@@ -85,7 +85,7 @@ if(plater){
  try{
   const env={...receipt.flags,ISOLATED_BOOKING_DB:{prepare(){assert.fail("unexpected D1 request")},batch(){assert.fail("unexpected D1 write")}},
    GUESTY_OPEN_API_CLIENT_ID:"offline-client",GUESTY_OPEN_API_CLIENT_SECRET:"offline-secret"};
-  for(const booking of [PLATER_TEST_BOOKING,TEST_BOOKING]){
+  for(const booking of [PLATER_JAN10_TEST_BOOKING,TEST_BOOKING]){
    const requests=[];
    const fixture={_id:quote.quoteId,accountId:booking.accountId,unitTypeId:booking.listingId,
     checkInDateLocalized:booking.checkIn,checkOutDateLocalized:booking.checkOut,guestsCount:booking.guests,
@@ -97,7 +97,7 @@ if(plater){
     return new Response(JSON.stringify(fixture));
    });
    assert.ok(runtime);
-   if(booking===PLATER_TEST_BOOKING)
+   if(booking===PLATER_JAN10_TEST_BOOKING)
     assert.equal((await runtime.readQuote(quote.quoteId,quote)).status,"valid");
    else
     await assert.rejects(()=>runtime.readQuote(quote.quoteId,quote),/quote_read_identity_listing_invalid/);

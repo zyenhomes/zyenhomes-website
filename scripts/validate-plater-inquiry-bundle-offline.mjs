@@ -4,13 +4,14 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {DatabaseSync} from "node:sqlite";
-import {APPROVED_FRESH_PLATER_QUOTE as quote,APPROVED_PLATER_QUOTE as oldQuote} from "./controlled-booking-identity.mjs";
-import {FRESH_PLATER_REQUEST_ID,PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
-import {PLATER_TEST_BOOKING as booking} from "./controlled-guesty-quote.mjs";
-import {FRESH_PLATER_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {APPROVED_PLATER_JAN10_QUOTE as quote,APPROVED_PLATER_QUOTE as oldQuote} from "./controlled-booking-identity.mjs";
+import {PLATER_JAN10_REQUEST_ID,PLATER_REQUEST_ID} from "./controlled-booking-record.mjs";
+import {PLATER_JAN10_TEST_BOOKING as booking} from "./controlled-guesty-quote.mjs";
+import {PLATER_JAN10_QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 
 const dir=process.argv[2];
 const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
+assert.deepEqual([booking.checkIn,booking.checkOut],["2027-01-10","2027-01-12"]);
 assert.equal(receipt.mode,"plater-inquiry-worker-oauth");
 const {default:worker}=await import(pathToFileURL(join(dir,"bundle",receipt.entry)));
 const {buildControlledApproval}=await import(pathToFileURL(join(dir,"source","scripts","controlled-inquiry-invocation.mjs")));
@@ -21,7 +22,7 @@ const now=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START)+1000;
 const guest={email:"test@example.invalid",phone:"+14165550100"};
 const approval=buildControlledApproval({
  record:quote,expectedQuoteId:quote.quoteId,expectedRatePlanId:quote.ratePlanId,expectedTotalCents:quote.totalCents,
- requestId:FRESH_PLATER_REQUEST_ID,guest,runId:"123",deadline:receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE,now
+ requestId:PLATER_JAN10_REQUEST_ID,guest,runId:"123",deadline:receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE,now
 });
 const migrationPaths=["migrations/0001_booking_requests.sql","migrations/0003_booking_request_guesty_quote_id.sql",
  "migrations/0004_guesty_inquiry_sync_claims.sql","migrations/0005_booking_request_idempotency.sql",
@@ -34,10 +35,10 @@ function seed(sqlite){
  for(const path of migrationPaths)sqlite.exec(readFileSync(join(dir,"source","cloudflare",path),"utf8"));
  sqlite.prepare(`INSERT INTO booking_requests (request_id,property_id,guest_name,guest_email,guest_phone,check_in,
   check_out,guests,quote_total_cents,guesty_quote_id) VALUES (?,'109-plater','Zyen Test',?,?,?,?,?,?,?)`)
-  .run(FRESH_PLATER_REQUEST_ID,guest.email,guest.phone,booking.checkIn,booking.checkOut,booking.guests,quote.totalCents,quote.quoteId);
+  .run(PLATER_JAN10_REQUEST_ID,guest.email,guest.phone,booking.checkIn,booking.checkOut,booking.guests,quote.totalCents,quote.quoteId);
  sqlite.prepare(`INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,
   rate_plan_id,currency,total_cents) VALUES (?,?,?,'verified',?,?,?,?,?)`)
-  .run(FRESH_PLATER_QUOTE_TEST_KEY,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,quote.ratePlanId,
+  .run(PLATER_JAN10_QUOTE_TEST_KEY,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,quote.ratePlanId,
    quote.currency,quote.totalCents);
 }
 function d1(sqlite){

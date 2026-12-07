@@ -302,6 +302,10 @@ console.log("PASS: fresh 109 Plater booking is inserted once and preserves run 1
     const row=read.get(PLATER_JAN10_REQUEST_ID);
     assert.deepEqual([row.property_id,row.check_in,row.check_out,row.guests],["109-plater","2027-01-10","2027-01-12",6]);
     assert.deepEqual(read.get(prior.request_id),prior);
+    assert.equal((await store.verifyPlaterJan10PreparedInquiry({guest:input.guest})).attemptCount,0);
+    f.db.prepare("UPDATE booking_requests SET property_id=?,check_in=?,check_out=?,guesty_sync_claim_token=? WHERE request_id=?")
+      .run(row.property_id,row.check_in,row.check_out,"fixture-claim",prior.request_id);
+    await assert.rejects(()=>store.verifyPlaterJan10PreparedInquiry({guest:input.guest}),/fresh_inquiry_duplicate_claim_blocked/);
   }finally{
     Date.now=originalClock;
     f.db.close();

@@ -197,9 +197,9 @@ export async function openControlledBookingStore({account,token,transport}={}){
     return Object.freeze({requestId:requestId,quoteId:a.quote_id,
       ratePlanId:a.rate_plan_id,expiresAt:a.quote_expires_at,currency:"CAD",totalCents:a.total_cents});
   }
-  async function verifyPlaterPreparedInquiry({guest,now=Date.now()}={},q,requestId,testKey){
+  async function verifyPlaterPreparedInquiry({guest,now=Date.now()}={},q,requestId,testKey,booking=PLATER_TEST_BOOKING){
       const record=await readPreparedRecord({approvedQuoteId:q.quoteId,guest,expectedAudit:q,now},
-        testKey,{requestId,propertyId:"109-plater",booking:PLATER_TEST_BOOKING,preflightKey:testKey});
+        testKey,{requestId,propertyId:"109-plater",booking,preflightKey:testKey});
       const audit=await query("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts WHERE request_id=?",[requestId]);
       if(audit.results.length!==1||audit.results[0].n!==0)
         throw Error("plater_inquiry_audit_not_empty");
@@ -264,6 +264,22 @@ export async function openControlledBookingStore({account,token,transport}={}){
       return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},FRESH_BOOKING_QUOTE_TEST_KEY);
     },
     verifyPlaterPreparedInquiry:input=>verifyPlaterPreparedInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID,PLATER_QUOTE_TEST_KEY),
+    async verifyPlaterJan10PreparedInquiry(input){
+      const record=await verifyPlaterPreparedInquiry(input,APPROVED_PLATER_JAN10_QUOTE,PLATER_JAN10_REQUEST_ID,PLATER_JAN10_QUOTE_TEST_KEY,PLATER_JAN10_TEST_BOOKING);
+      const check=await query(`
+        SELECT EXISTS(
+          SELECT 1 FROM booking_requests AS prior
+          WHERE prior.request_id <> next.request_id AND prior.guesty_sync_claim_token IS NOT NULL
+            AND (prior.guesty_quote_id=next.guesty_quote_id OR
+              (prior.property_id=next.property_id AND prior.check_in=next.check_in AND prior.check_out=next.check_out
+               AND lower(trim(prior.guest_email))=lower(trim(next.guest_email))))
+        ) AS blocked
+        FROM booking_requests AS next WHERE next.request_id=? AND next.guesty_quote_id=?
+      `.trim(),[PLATER_JAN10_REQUEST_ID,APPROVED_PLATER_JAN10_QUOTE.quoteId]);
+      if(check.results.length!==1||check.results[0].blocked!==0)
+        throw Error("fresh_inquiry_duplicate_claim_blocked");
+      return record;
+    },
     async verifyFreshPlaterPreparedInquiry(input){
       const record=await verifyPlaterPreparedInquiry(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID,FRESH_PLATER_QUOTE_TEST_KEY);
       if((await inspectPlaterClaimGuard()).blockedByOriginalClaim)
