@@ -4,6 +4,7 @@ import {REVIEW_VERSION} from "./inspect-exact-production-worker-modules-readonly
 import {planProductionWorkerPreservation, PRESERVATION_BINDING_TYPES as bindingTypes,
   REVIEW_COMPATIBILITY_DATE} from "./plan-production-worker-preservation.mjs";
 
+import {uploadProductionPreservation} from "./upload-production-worker-preservation.mjs";
 import {dryRunProductionWorkerPreservation} from "./dry-run-production-worker-preservation.mjs";
 
 const runtimeEvidence = {version: REVIEW_VERSION, compatibilityDate: REVIEW_COMPATIBILITY_DATE, explicitFlags: []};
@@ -56,7 +57,7 @@ for (const [input, error] of [
 }
 console.log("PASS: fixture-only Worker module and pinned secret inheritance rehearsal");
 
-async function dryRunFixture(change=()=>{}) {
+async function dryRunFixture(change=()=>{}, upload=false) {
  const account="a".repeat(32), token="fixture-token";
  const root="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers";
  const script="/scripts/zyenhomes-booking-api";
@@ -67,24 +68,50 @@ async function dryRunFixture(change=()=>{}) {
   [script+"/deployments",{deployments:[structuredClone(deployment)]}],
   [script+suffix,{id:REVIEW_VERSION,resources:{script_runtime:{compatibility_date:REVIEW_COMPATIBILITY_DATE}}}],
   ["/workers/zyenhomes-booking-api"+suffix+"?include=modules",{...fixture,bindings:fixture.bindings.map(binding=>{
-   if(binding.name==="BOOKING_DB")return {...Object.fromEntries([["name",binding.name],["type",binding.type]]),id:"fixture-db"};
+   if(binding.name==="BOOKING_DB")return {name:binding.name,type:binding.type,id:"fixture-db"};
    if(binding.name==="GUESTY_TOKEN_KV")return {name:binding.name,type:binding.type,namespace_id:"fixture-kv"};
    if(binding.name==="BOOKING_RATE_LIMITER")return {name:binding.name,type:binding.type,namespace_id:1001,simple:{limit:10,period:60}};
    return binding;
   })}],
   [script+"/deployments",{deployments:[structuredClone(deployment)]}]
  ];
+ const candidateId="11111111-1111-4111-8111-111111111111";
+ const versionPath="/workers/zyenhomes-booking-api/versions";
+ const sha="a".repeat(40);
+ const approval="UPLOAD_ONE_UNDEPLOYED_WORKER "+sha+" "+REVIEW_VERSION;
+ if(upload){
+  const source=responses[2][1];
+  responses.push(
+   [versionPath,{id:candidateId},"POST"],
+   [script+"/versions/"+candidateId,{...responses[1][1],id:candidateId}],
+   [versionPath+"/"+candidateId+"?include=modules",{...source,id:candidateId,
+    bindings:source.bindings.map(binding=>binding.name==="GUESTY_WEBHOOKS_ENABLED"?
+     {...binding,text:"true"}:binding)}],
+   [script+"/deployments",{deployments:[structuredClone(deployment)]}]
+  );
+ }
  change(responses);
- let calls=0;
- const run=()=>dryRunProductionWorkerPreservation({account,token,transport:async(url,options)=>{
-  const [path,result]=responses[calls++];
+ let calls=0,posts=0;
+ const transport=async(url,options)=>{
+  const [path,result,method="GET"]=responses[calls++];
   assert.equal(url,root+path);
-  assert.equal(options.method,"GET");
+  assert.equal(options.method,method);
   assert.equal(options.redirect,"error");
-  assert.equal(options.body,undefined);
-  return {ok:true,json:async()=>({success:true,result})};
- }});
- return {run,count:()=>calls};
+  if(method==="POST"){
+   assert.equal(++posts,1);
+   const sent=JSON.parse(options.body);
+   assert.deepEqual(sent.modules,fixture.modules);
+   assert.deepEqual(sent.compatibility_flags,[]);
+   assert.equal(sent.compatibility_date,REVIEW_COMPATIBILITY_DATE);
+   assert.equal(sent.annotations["workers/message"],"Preservation candidate "+sha);
+   assert.deepEqual(sent.bindings,wire.bindings);
+  }else assert.equal(options.body,undefined);
+  return result===null?{ok:false}:{ok:true,json:async()=>({success:true,result})};
+ };
+ const run=(approved=approval)=>upload?
+  uploadProductionPreservation({account,token,transport,sha,approval:approved}):
+  dryRunProductionWorkerPreservation({account,token,transport});
+ return {run,count:()=>calls,posts:()=>posts,candidateId};
 }
 
 const confirmed=await dryRunFixture();
@@ -105,3 +132,30 @@ for(const [change,error,calls] of [
  assert.equal(blocked.count(),calls);
 }
 console.log("PASS: GET-only preservation plan, sanitized output, and fail-closed baseline checks");
+
+const uploaded=await dryRunFixture(()=>{},true);
+assert.deepEqual(await uploaded.run(),{candidateId:uploaded.candidateId,activeTrafficUnchanged:true,
+ moduleBytesMatch:true,runtimeSettingsMatch:true,visibleBindingsMatch:true,webhookFlagOnly:true,secretValuesCompared:false});
+assert.equal(uploaded.count(),8);
+assert.equal(uploaded.posts(),1);
+const denied=await dryRunFixture(()=>{},true);
+await assert.rejects(()=>denied.run("wrong approval"),/exact upload approval required/);
+assert.equal(denied.count(),0);
+for(const [change,error,calls,posts] of [
+ [r=>{r[3][1].deployments[0].id="changed"},/changed before upload/,4,0],
+ [r=>{r[4][1]=null},/candidate_upload_unconfirmed/,5,1],
+ [r=>{r[5][1].resources={script_runtime:{compatibility_date:REVIEW_COMPATIBILITY_DATE,
+  compatibility_flags:["nodejs_compat"]}}},/candidate_verification_incomplete/,6,1],
+ [r=>{r[6][1].modules=[{...r[6][1].modules[0],content_base64:"YQ=="}]},/candidate_verification_incomplete/,7,1],
+ [r=>{r[6][1].bindings=r[6][1].bindings.map(b=>b.name==="BOOKING_DB"?{...b,id:"different"}:b)},
+  /candidate_verification_incomplete/,7,1],
+ [r=>{r[6][1].bindings=r[6][1].bindings.map(b=>b.name==="BOOKING_REQUESTS_ENABLED"?{...b,text:"true"}:b)},
+  /candidate_verification_incomplete/,7,1],
+ [r=>{r[7][1].deployments[0].id="changed"},/candidate_verification_incomplete/,8,1]
+]){
+ const blocked=await dryRunFixture(change,true);
+ await assert.rejects(()=>blocked.run(),error);
+ assert.equal(blocked.count(),calls);
+ assert.equal(blocked.posts(),posts);
+}
+console.log("PASS: one version-only upload, exact read-back, unchanged active traffic, and no automatic retries");

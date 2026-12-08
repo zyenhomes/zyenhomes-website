@@ -5,7 +5,7 @@ import {planProductionWorkerPreservation} from "./plan-production-worker-preserv
 
 const WORKER = "zyenhomes-booking-api";
 
-function activeDeployment(result) {
+export function activeDeployment(result) {
   const rows = Array.isArray(result) ? result : result?.deployments;
   assert.ok(Array.isArray(rows) && rows.length &&
     rows.every(row => Number.isFinite(Date.parse(row?.created_on))), "deployment history unavailable");
@@ -18,7 +18,7 @@ function activeDeployment(result) {
   return active.id;
 }
 
-export async function dryRunProductionWorkerPreservation({account, token, transport}) {
+export function productionPreservationReader({account, token, transport}) {
   assert.ok(/^[a-f0-9]{32}$/i.test(account ?? "") && typeof token === "string" && token.trim() &&
     typeof transport === "function", "read-only credentials unavailable");
   const base = "https://api.cloudflare.com/client/v4/accounts/" + account + "/workers";
@@ -33,6 +33,11 @@ export async function dryRunProductionWorkerPreservation({account, token, transp
     return payload.result;
   }
 
+  return {read, base, script, suffix};
+}
+
+export async function prepareProductionPreservation(options) {
+  const {read, script, suffix} = productionPreservationReader(options);
   const deployed = activeDeployment(await read(script + "/deployments"));
   const runtime = await read(script + suffix);
   assert.equal(runtime.id, REVIEW_VERSION, "runtime version changed");
@@ -53,6 +58,12 @@ export async function dryRunProductionWorkerPreservation({account, token, transp
     if(name==="BOOKING_REQUESTS_ENABLED")return {name,type:"plain_text",text:"false"};
     return {name,type:"inherit",version_id:REVIEW_VERSION};
   }));
+  return {deployed, version, plan};
+}
+
+export async function dryRunProductionWorkerPreservation(options) {
+  const {read, script} = productionPreservationReader(options);
+  const {deployed} = await prepareProductionPreservation(options);
   assert.equal(activeDeployment(await read(script + "/deployments")), deployed, "active deployment changed during dry run");
   return {activeVersionVerified:true, moduleBytesPreserved:true, runtimeSettingsPreserved:true,
     bindingReferencesPinned:true, webhookFlagOnly:true};
