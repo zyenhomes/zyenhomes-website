@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   promote:
-    if: ${{ false && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.action == 'promote' && inputs.confirmation == format('PROMOTE_REVIEWED_WORKER {0} e843554a-3d79-4298-8ddc-bbef21c31c53 4a996889-13c9-4e63-bf73-c8a963534217', github.sha) }}
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.action == 'promote' && inputs.confirmation == format('PROMOTE_REVIEWED_WORKER {0} e843554a-3d79-4298-8ddc-bbef21c31c53 4a996889-13c9-4e63-bf73-c8a963534217', github.sha) }}
     runs-on: ubuntu-latest
     environment: cloudflare-production
     timeout-minutes: 5
