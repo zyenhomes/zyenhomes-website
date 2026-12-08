@@ -384,6 +384,16 @@ console.log("PASS: January 10–12 Plater booking verifies exact quote provenanc
     f.db.prepare("UPDATE booking_requests SET guesty_sync_claim_token=NULL WHERE request_id=?").run(prior.request_id);
     assert.equal((await store.verifyFreshPlaterJan13PreparedInquiry({guest:input.guest})).quoteId,next.quoteId);
     await assert.rejects(()=>store.verifyPlaterJan13PreparedInquiry({guest:input.guest}),/controlled_record_mismatch/);
+    const reference="a".repeat(24);
+    f.db.prepare(`INSERT INTO guesty_inquiry_sync_attempts (attempt_id,request_id,claim_token,outcome,guesty_reference,completed_at)
+      VALUES (?,?,?,'manual_review',?,CURRENT_TIMESTAMP)`).run("attempt-48093210697",PLATER_JAN13_REQUEST_ID,"test-ref-claim",reference);
+    const writesAfterLink=f.writes();
+    const report=await store.reconcileFreshPlaterJan13Inquiry();
+    assert.deepEqual(report.audit,[{matchesRun:true,outcome:"manual_review",guestyReferenceRecorded:true,guestyReference:reference,completed:true}]);
+    f.db.prepare("UPDATE guesty_inquiry_sync_attempts SET attempt_id=?,guesty_reference=?").run("attempt-other","b".repeat(24));
+    assert.deepEqual((await store.reconcileFreshPlaterJan13Inquiry()).audit,
+      [{matchesRun:false,outcome:"manual_review",guestyReferenceRecorded:true,completed:true}]);
+    assert.equal(f.writes(),writesAfterLink);
   }finally{
     Date.now=originalClock;
     f.db.close();

@@ -206,7 +206,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
         throw Error("plater_inquiry_audit_not_empty");
       return Object.freeze({...record,requestId:requestId,syncStatus:"pending",attemptCount:0,auditRows:0});
   }
-  async function reconcilePlaterInquiry({runId}={},q,requestId,booking=PLATER_TEST_BOOKING){
+  async function reconcilePlaterInquiry({runId,includeMatchingReference=false}={},q,requestId,booking=PLATER_TEST_BOOKING){
       if(!/^[1-9][0-9]{0,19}$/.test(runId??""))throw Error("plater_reconciliation_run_invalid");
       const rr=await query(READ_RECORD_SQL,[requestId]);
       const r=rr.results[0];
@@ -227,6 +227,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
           matchesRun:row.attempt_id==="attempt-"+runId,
           outcome:knownOutcomes.includes(row.outcome)?row.outcome:"other",
           guestyReferenceRecorded:/^[a-f0-9]{24}$/i.test(row.guesty_reference??""),
+          ...(includeMatchingReference&&row.attempt_id==="attempt-"+runId&&/^[a-f0-9]{24}$/i.test(row.guesty_reference??"")?{guestyReference:row.guesty_reference}:{}),
           completed:typeof row.completed_at==="string"&&row.completed_at.length>0
         }))
       });
@@ -336,6 +337,9 @@ export async function openControlledBookingStore({account,token,transport}={}){
     },
     reconcilePlaterInquiry:input=>reconcilePlaterInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID),
     inspectPlaterClaimGuard,
+    reconcileFreshPlaterJan13Inquiry:()=>reconcilePlaterInquiry(
+      {runId:"48093210697",includeMatchingReference:true},APPROVED_FRESH_PLATER_JAN13_QUOTE,PLATER_JAN13_REQUEST_ID,PLATER_JAN13_TEST_BOOKING
+    ),
     reconcilePlaterJan13Inquiry:()=>reconcilePlaterInquiry(
       {runId:"48068400032"},APPROVED_PLATER_JAN13_QUOTE,PLATER_JAN13_REQUEST_ID,PLATER_JAN13_TEST_BOOKING
     ),
