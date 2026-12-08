@@ -9,8 +9,8 @@ import {retrieveV3Reservation} from "../cloudflare/guesty-nonblocking-runtime-ca
 export const RESERVATION_ID="6b182317349b18b97bf09bb0";
 export const VERIFY_COMMAND="VERIFY_PLATER_JAN13_RESERVATION_READ_ONLY";
 
-// Guesty API Support confirmed that this reservation stores the submitted ID
-// as inquiryId and returns a separate source quote ID in the top-level quoteId.
+// Run 48129467609 confirmed the top-level quoteId. Its response did not
+// expose inquiryId. Guesty API Support (Mac) confirmed that linkage separately.
 export const SOURCE_QUOTE_ID = "6b180d028203a8bff00558ed";
 
 function referenceEvidence(id, expectedId) {
@@ -46,10 +46,11 @@ export async function verifyPlaterReservation({env,head,transport}={}){
     reservationId:RESERVATION_ID,
     inquiry:reservation.status==="inquiry",
     accountMatches:reservation.accountId===booking.accountId,
-    inquiryIdMatches:inquiryLink==="match",
-    inquiryLink,
-    quoteMatches:quoteLink==="match",
-    quoteLink,
+    apiInquiryIdMatches:inquiryLink==="match",
+    apiInquiryLink:inquiryLink,
+    supportConfirmedInquiryId:APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId,
+    apiQuoteMatches:quoteLink==="match",
+    apiQuoteLink:quoteLink,
     listingMatches:stay?.unitTypeId===booking.listingId,
     datesMatch:stay?.checkInDateLocalized===booking.checkIn&&stay?.checkOutDateLocalized===booking.checkOut,
     guestCountMatches:stay?.guestsCount===booking.guests

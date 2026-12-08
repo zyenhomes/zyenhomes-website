@@ -16,7 +16,7 @@ const referenceCases = {
  "quote-empty": {fields:{quoteId:""}, quote:"missing"},
  "quote-invalid": {fields:{quoteId:{value:APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId}}, quote:"invalid"},
  "quote-different": {fields:{quoteId:"c".repeat(24)}, quote:"mismatch"},
- "inquiry-omitted": {fields:{inquiryId:undefined}, inquiry:"missing"},
+ "run-48129467609": {fields:{inquiryId:undefined}, inquiry:"missing"},
  "inquiry-invalid": {fields:{inquiryId:[inquiryId]}, inquiry:"invalid"},
  "inquiry-different": {fields:{inquiryId:"c".repeat(24)}, inquiry:"mismatch"},
  "swapped-ids": {fields:{inquiryId:SOURCE_QUOTE_ID,quoteId:inquiryId}, inquiry:"mismatch",quote:"mismatch"}
@@ -46,10 +46,11 @@ for(const scenario of ["match","mismatch",...Object.keys(referenceCases),"wrong-
   scenario==="wrong-ref"?{APPROVAL:VERIFY_COMMAND+" "+head+" "+"b".repeat(24)}:{})};
  const run=()=>verifyPlaterReservation({env:configured,head,transport});
  if(scenario==="match"||scenario==="mismatch"||referenceCases[scenario])assert.deepEqual(await run(),{
-  reservationId:RESERVATION_ID,inquiry:true,accountMatches:true,inquiryIdMatches:!referenceCases[scenario]?.inquiry,
-  inquiryLink:referenceCases[scenario]?.inquiry??"match",
-  quoteMatches:!referenceCases[scenario]?.quote,
-  quoteLink:referenceCases[scenario]?.quote??"match",listingMatches:true,
+  reservationId:RESERVATION_ID,inquiry:true,accountMatches:true,apiInquiryIdMatches:!referenceCases[scenario]?.inquiry,
+  apiInquiryLink:referenceCases[scenario]?.inquiry??"match",
+  supportConfirmedInquiryId:inquiryId,
+  apiQuoteMatches:!referenceCases[scenario]?.quote,
+  apiQuoteLink:referenceCases[scenario]?.quote??"match",listingMatches:true,
   datesMatch:true,guestCountMatches:scenario!=="mismatch"
  });
  else await assert.rejects(run,{message:{
