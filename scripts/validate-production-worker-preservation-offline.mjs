@@ -4,6 +4,7 @@ import {REVIEW_VERSION} from "./inspect-exact-production-worker-modules-readonly
 import {planProductionWorkerPreservation, PRESERVATION_BINDING_TYPES as bindingTypes,
   REVIEW_COMPATIBILITY_DATE} from "./plan-production-worker-preservation.mjs";
 
+import {CANDIDATE_VERSION,transitionProductionWorker} from "./transition-production-worker-preservation.mjs";
 import {uploadProductionPreservation} from "./upload-production-worker-preservation.mjs";
 import {dryRunProductionWorkerPreservation} from "./dry-run-production-worker-preservation.mjs";
 
@@ -159,3 +160,71 @@ for(const [change,error,calls,posts] of [
  assert.equal(blocked.posts(),posts);
 }
 console.log("PASS: one version-only upload, exact read-back, unchanged active traffic, and no automatic retries");
+
+async function transitionFixture(action,failAt){
+ const initial=action==="promote"?REVIEW_VERSION:CANDIDATE_VERSION;
+ const target=action==="promote"?CANDIDATE_VERSION:REVIEW_VERSION;
+ const sha="a".repeat(40);
+ const key=action==="promote"?"PROMOTE_REVIEWED_WORKER":"ROLL_BACK_REVIEWED_WORKER";
+ const approval=[key,sha,CANDIDATE_VERSION,REVIEW_VERSION].join(" ");
+ const account="a".repeat(32),token="fixture-token";
+ const script="/scripts/zyenhomes-booking-api";
+ const prefix="/workers/zyenhomes-booking-api/versions/";
+ const where=script+"/deployments";
+ const listing=(id,version,percentage=100)=>({deployments:[{id,created_on:"2026-12-08T12:00:00Z",
+  versions:[{version_id:version,percentage}]}]});
+ let baseline;
+ await dryRunFixture(responses=>{baseline=responses[2][1]});
+ const candidate={...baseline,id:CANDIDATE_VERSION,bindings:baseline.bindings.map(binding=>
+  binding.name==="GUESTY_WEBHOOKS_ENABLED"?{...binding,text:"true"}:binding)};
+ const versionReads=(id,modules)=>[
+  [script+"/versions/"+id,{id,resources:{script_runtime:{compatibility_date:REVIEW_COMPATIBILITY_DATE}}}],
+  [prefix+id+"?include=modules",modules]
+ ];
+ const queue=[
+  [where,listing("before",initial,failAt==="split"?90:100)],
+  ...versionReads(REVIEW_VERSION,baseline),
+  ...versionReads(CANDIDATE_VERSION,failAt==="candidate"?{...candidate,modules:[]}:candidate),
+  [where,listing(failAt==="race"?"changed":"before",initial)],
+  [where,failAt==="post"?null:{id:"after"},"POST"],
+  [where,listing("after",failAt==="wrong-after"?initial:target)],
+  ...(action==="promote"?versionReads(CANDIDATE_VERSION,candidate):
+   [[where,listing("after",target)],...versionReads(REVIEW_VERSION,baseline)]),
+  [where,listing("after",target)]
+ ];
+ let calls=0,posts=0;
+ const transport=async(url,options)=>{
+  const [path,result,method="GET"]=queue[calls++];
+  assert.equal(url,"https://api.cloudflare.com/client/v4/accounts/"+account+"/workers"+path);
+  assert.equal(options.method,method);
+  assert.equal(options.redirect,"error");
+  if(method==="POST"){
+   assert.equal(++posts,1);
+   assert.deepEqual(JSON.parse(options.body),{strategy:"percentage",versions:[{version_id:target,percentage:100}]});
+  }else assert.equal(options.body,undefined);
+  return result===null?{ok:false}:{ok:true,json:async()=>({success:true,result})};
+ };
+ return {run:(approved=approval)=>transitionProductionWorker({account,token,transport,action,approval:approved,sha}),
+  calls:()=>calls,posts:()=>posts,target};
+}
+for(const action of ["promote","rollback"]){
+ const good=await transitionFixture(action);
+ assert.deepEqual(await good.run(),{action,activeVersion:good.target,trafficPercentage:100,bookingRequestsEnabled:false,
+  webhookEnabled:action==="promote"});
+ assert.equal(good.posts(),1);
+ const denied=await transitionFixture(action);
+ await assert.rejects(()=>denied.run("wrong approval"),/exact transition approval required/);
+ assert.equal(denied.calls(),0);
+}
+for(const [failure,expected,error] of [
+ ["split",0,/traffic changed/],
+ ["candidate",0,/complete/],
+ ["race",0,/baseline changed/],
+ ["post",1,/transition_unconfirmed_reconcile_read_only/],
+ ["wrong-after",1,/transition_unconfirmed_reconcile_read_only/]
+]){
+ const trial=await transitionFixture("promote",failure);
+ await assert.rejects(()=>trial.run(),error);
+ assert.equal(trial.posts(),expected);
+}
+console.log("PASS: independently approved one-write promotion and rollback with exact preflight and read-back");

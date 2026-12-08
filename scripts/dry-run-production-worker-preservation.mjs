@@ -5,7 +5,7 @@ import {planProductionWorkerPreservation} from "./plan-production-worker-preserv
 
 const WORKER = "zyenhomes-booking-api";
 
-export function activeDeployment(result) {
+export function activeDeployment(result, expectedVersion=REVIEW_VERSION) {
   const rows = Array.isArray(result) ? result : result?.deployments;
   assert.ok(Array.isArray(rows) && rows.length &&
     rows.every(row => Number.isFinite(Date.parse(row?.created_on))), "deployment history unavailable");
@@ -13,7 +13,7 @@ export function activeDeployment(result) {
   assert.ok(typeof active.id === "string" && active.id &&
     (!prior || Date.parse(active.created_on) > Date.parse(prior.created_on)), "active deployment ambiguous");
   assert.ok(Array.isArray(active.versions) && active.versions.length === 1 &&
-    active.versions[0]?.version_id === REVIEW_VERSION && active.versions[0]?.percentage === 100,
+    active.versions[0]?.version_id === expectedVersion && active.versions[0]?.percentage === 100,
   "active version or traffic changed");
   return active.id;
 }
@@ -36,9 +36,9 @@ export function productionPreservationReader({account, token, transport}) {
   return {read, base, script, suffix};
 }
 
-export async function prepareProductionPreservation(options) {
+export async function prepareProductionPreservation(options, expectedActive=REVIEW_VERSION) {
   const {read, script, suffix} = productionPreservationReader(options);
-  const deployed = activeDeployment(await read(script + "/deployments"));
+  const deployed = activeDeployment(await read(script + "/deployments"), expectedActive);
   const runtime = await read(script + suffix);
   assert.equal(runtime.id, REVIEW_VERSION, "runtime version changed");
   const evidence = compatibilityFlagsReport(runtime);
