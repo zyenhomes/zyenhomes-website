@@ -38,7 +38,65 @@ function readReference(reference){
  return {mainModule:reference.mainModule,modules,buildCommit:reference.buildCommit};
 }
 
-export async function inspectExactProductionArtifact({account,token,transport,reference}={}){
+const preservationBindings = new Map([
+  ["BOOKING_DB", "d1"],
+  ["GUESTY_TOKEN_KV", "kv_namespace"],
+  ["BOOKING_RATE_LIMITER", "ratelimit"],
+  ["BOOKING_REQUESTS_ENABLED", "plain_text"],
+  ["GUESTY_WEBHOOKS_ENABLED", "plain_text"],
+  ...["GUESTY_CLIENT_ID", "GUESTY_CLIENT_SECRET", "GUESTY_OPEN_API_CLIENT_ID",
+    "GUESTY_OPEN_API_CLIENT_SECRET", "GUESTY_WEBHOOK_SECRET", "ZYEN_QUOTE_TEST_KEY"]
+    .map(key => [key, "secret_text"])
+]);
+
+function preservationPreflight(version) {
+  const missing = [];
+  const modules = Array.isArray(version.modules) ? version.modules : [];
+  const moduleNames = modules.map(module => module?.name);
+  if (!modules.length || !moduleNames.every(name) || new Set(moduleNames).size !== modules.length)
+    missing.push("module_inventory");
+  if (!name(version.main_module) || !moduleNames.includes(version.main_module))
+    missing.push("entry_module");
+  if (!modules.length || modules.some(module => {
+    const bytes = module?.content_base64;
+    return typeof bytes !== "string" || !base64.test(bytes) || Buffer.from(bytes, "base64").toString("base64") !== bytes;
+  })) missing.push("module_bytes");
+  if (!modules.length || modules.some(module => !name(module?.content_type)))
+    missing.push("module_content_types");
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(version.compatibility_date ?? ""))
+    missing.push("compatibility_date");
+  if (!Array.isArray(version.compatibility_flags) || !version.compatibility_flags.every(name))
+    missing.push("compatibility_flags");
+
+  const bindings = new Map();
+  for (const binding of Array.isArray(version.bindings) ? version.bindings : []) {
+    if (!name(binding?.name) || !name(binding?.type) || bindings.has(binding.name)) {
+      if (!missing.includes("binding_inventory")) missing.push("binding_inventory");
+      continue;
+    }
+    bindings.set(binding.name, binding);
+  }
+  for (const [key, type] of preservationBindings) {
+    if (bindings.get(key)?.type !== type) missing.push("binding:" + key);
+  }
+
+  const d1 = bindings.get("BOOKING_DB");
+  const kv = bindings.get("GUESTY_TOKEN_KV");
+  const rate = bindings.get("BOOKING_RATE_LIMITER");
+  if (!name(d1?.database_id) && !name(d1?.id)) missing.push("binding_target:BOOKING_DB");
+  if (!name(kv?.namespace_id) && !name(kv?.id)) missing.push("binding_target:GUESTY_TOKEN_KV");
+  const rateNamespace = rate?.namespace_id ?? rate?.id;
+  const integer = value => (typeof value === "number" || typeof value === "string") &&
+    /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value));
+  if (!(name(rateNamespace) || integer(rateNamespace)) ||
+      !integer(rate?.simple?.limit ?? rate?.limit) || !integer(rate?.simple?.period ?? rate?.period))
+    missing.push("binding_target:BOOKING_RATE_LIMITER");
+
+  return {complete: missing.length === 0, missing};
+}
+
+export async function inspectExactProductionArtifact({account,token,transport,reference,preservationOnly=false}={}){
  if(!/^[0-9a-f]{32}$/i.test(account??"")||typeof token!=="string"||!token.trim()||typeof transport!=="function")
   throw Error("Missing credentials for exact-version read");
  const pinned=readReference(reference);
@@ -55,6 +113,7 @@ export async function inspectExactProductionArtifact({account,token,transport,re
  const version=payload?.result;
  if(payload?.success!==true||version?.id!==REVIEW_VERSION)
   throw Error("Exact production version identity could not be verified");
+ if(preservationOnly)return preservationPreflight(version);
  const modules=moduleMap(version.modules,"content_base64",digestContent);
  if(!modules.has(version.main_module))throw Error("Deployed entry module missing");
 
@@ -80,12 +139,14 @@ export async function inspectExactProductionArtifact({account,token,transport,re
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
-  const referencePath=process.argv[2];
+  const preservationOnly=process.argv[2]==="--preservation-preflight";
+  const referencePath=preservationOnly?undefined:process.argv[2];
   const reference=referencePath===undefined?undefined:JSON.parse(readFileSync(referencePath,"utf8"));
   const result=await inspectExactProductionArtifact({account:process.env.CLOUDFLARE_ACCOUNT_ID?.trim(),
-   token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch,reference});
+   token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch,reference,preservationOnly});
   console.log(JSON.stringify(result));
-  if(result.parity==="mismatch"||result.missingExpectedSecretBindings.length)process.exitCode=1;
+  if(preservationOnly?!result.complete:result.parity==="mismatch"||result.missingExpectedSecretBindings.length)
+   process.exitCode=1;
  }catch(error){
   // Parsing errors can include file contents. Emit a fixed message for unexpected input failures.
   console.error(error instanceof SyntaxError?"Invalid pinned build JSON":error.code?"Pinned build reference could not be read":error.message);

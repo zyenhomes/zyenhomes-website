@@ -14,7 +14,7 @@ function fixture(edit=()=>{}){
   bindings:["GUESTY_WEBHOOK_SECRET","GUESTY_OPEN_API_CLIENT_ID","GUESTY_OPEN_API_CLIENT_SECRET"].map(name=>({name,type:"secret_text",text:"fixture secret"}))};
  edit(version);
  let calls=0;
- const run=reference=>inspectExactProductionArtifact({account,token,reference,transport:async(url,options)=>{
+ const run=(reference,preservationOnly=false)=>inspectExactProductionArtifact({account,token,reference,preservationOnly,transport:async(url,options)=>{
   assert.equal(++calls,1);
   assert.equal(url,"https://api.cloudflare.com/client/v4/accounts/"+account+
    "/workers/workers/zyenhomes-booking-api/versions/"+REVIEW_VERSION+"?include=modules");
@@ -54,3 +54,45 @@ const invalid=fixture();
 await assert.rejects(invalid.run({...reference,buildCommit:"latest"}),/Invalid pinned build reference/);
 assert.equal(invalid.count(),0);
 console.log("PASS: one exact-version GET, pinned module parity, missing reference handling, and secret-safe binding review");
+
+function preservationFixture(change=()=>{}) {
+ return fixture(version=>{
+  version.modules.forEach(module=>{module.content_type="application/octet-stream"});
+  version.compatibility_date="2026-01-01";
+  version.compatibility_flags=[];
+  version.bindings.push(
+   ...["GUESTY_CLIENT_ID","GUESTY_CLIENT_SECRET","ZYEN_QUOTE_TEST_KEY"]
+    .map(name=>({name,type:"secret_text",text:"fixture secret"})),
+   {name:"BOOKING_REQUESTS_ENABLED",type:"plain_text",text:"false"},
+   {name:"GUESTY_WEBHOOKS_ENABLED",type:"plain_text",text:"false"},
+   {name:"BOOKING_DB",type:"d1",id:"fixture-db"},
+   {name:"GUESTY_TOKEN_KV",type:"kv_namespace",namespace_id:"fixture-kv"},
+   {name:"BOOKING_RATE_LIMITER",type:"ratelimit",namespace_id:1001,simple:{limit:10,period:60}}
+  );
+  change(version);
+ });
+}
+assert.deepEqual(await preservationFixture().run(undefined,true),{complete:true,missing:[]});
+const incomplete = await preservationFixture(version=>{
+ delete version.main_module;
+ delete version.modules[0].content_type;
+ version.modules[1].content_base64="AB==";
+ delete version.compatibility_date;
+ delete version.compatibility_flags;
+ version.bindings=version.bindings.filter(binding=>binding.name!=="GUESTY_WEBHOOK_SECRET");
+ delete version.bindings.find(binding=>binding.name==="BOOKING_DB").id;
+}).run(undefined,true);
+assert.deepEqual(incomplete,{complete:false,missing:[
+ "entry_module","module_bytes","module_content_types","compatibility_date","compatibility_flags",
+ "binding:GUESTY_WEBHOOK_SECRET","binding_target:BOOKING_DB"
+]});
+const absent = await preservationFixture(version=>{
+ delete version.modules;
+ delete version.bindings;
+}).run(undefined,true);
+assert.equal(absent.complete,false);
+assert.ok(absent.missing.includes("module_inventory"));
+assert.ok(absent.missing.includes("binding:GUESTY_WEBHOOK_SECRET"));
+await assert.rejects(preservationFixture(version=>{version.id="latest"}).run(undefined,true),
+ /identity could not be verified/);
+console.log("PASS: exact-version preservation preflight reports only input completeness and missing metadata");
