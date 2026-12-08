@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {freshInquiryFailureCode} from "./execute-fresh-controlled-inquiry.mjs";
+import {freshInquiryFailureCode,waitForInquiryStart} from "./execute-fresh-controlled-inquiry.mjs";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -20,6 +20,20 @@ const {V2_ID}=await import(pathToFileURL(join(dir,"source","scripts","v2-inquiry
 assert.equal(V2_ID.testKey,plater?PLATER_JAN13_QUOTE_ONLY_TEST_KEY:FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
 const start=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START);
 const cutoff=receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE;
+{
+ let time=start-120000;
+ const waits=[];
+ const run=()=>waitForInquiryStart({start:receipt.flags.GUESTY_CONTROLLED_EXECUTION_START,cutoff,clock:()=>time,
+  sleep:async ms=>{waits.push(ms);time+=ms;}});
+ await run();
+ assert.deepEqual(waits,[120050]);
+ time=start-300001;
+ await assert.rejects(run,/fresh_inquiry_start_not_ready/);
+ time=Date.parse(cutoff)-360000;
+ await assert.rejects(run,/fresh_inquiry_execution_window_unavailable/);
+ assert.deepEqual(waits,[120050]);
+ console.log("PASS: start check waits through early arrival and rejects unavailable windows");
+}
 for(const scenario of ["success","window already open","window too late","network","rejected","redacted","pre-post stop","deploy","unstable","audit","restore","wrong booking","bad bundle"]){
  let time=scenario==="window already open"?start+19149:scenario==="window too late"?Date.parse(cutoff)-360000:start-1000,approval;
  const calls=[],failures=[];

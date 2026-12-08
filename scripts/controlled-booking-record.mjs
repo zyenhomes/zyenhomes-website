@@ -324,6 +324,9 @@ export async function openControlledBookingStore({account,token,transport}={}){
     },
     reconcilePlaterInquiry:input=>reconcilePlaterInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID),
     inspectPlaterClaimGuard,
+    reconcilePlaterJan13Inquiry:()=>reconcilePlaterInquiry(
+      {runId:"48068400032"},APPROVED_PLATER_JAN13_QUOTE,PLATER_JAN13_REQUEST_ID,PLATER_JAN13_TEST_BOOKING
+    ),
     reconcilePlaterJan10Inquiry:()=>reconcilePlaterInquiry(
       {runId:"47875375620"},APPROVED_PLATER_JAN10_QUOTE,PLATER_JAN10_REQUEST_ID,PLATER_JAN10_TEST_BOOKING
     ),

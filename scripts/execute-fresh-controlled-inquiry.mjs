@@ -57,6 +57,15 @@ export function freshInquiryFailureCode(error){
  return "fresh_inquiry_workflow_failed";
 }
 
+export async function waitForInquiryStart({start,cutoff,clock,sleep}){
+ const wait=Date.parse(start)-clock();
+ if(wait>300000)throw Error("fresh_inquiry_start_not_ready");
+ if(wait>0)await sleep(wait+50);
+ const now=clock();
+ if(now<Date.parse(start)||now+360000>=Date.parse(cutoff))
+  throw Error("fresh_inquiry_execution_window_unavailable");
+}
+
 export async function executeFreshControlledInquiry({
  env,head,transport,clock=Date.now,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
  report=()=>{}
@@ -88,6 +97,7 @@ export async function executeFreshControlledInquiry({
  const bundle=readFileSync(join(dir,"bundle","guesty-nonblocking-isolated-worker-candidate.js"));
  const staged=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
  await phase("verify_artifact",()=>staged.verifyFreshInquiryBuild({head,receipt,bundle,checksum}));
+ await phase("wait_for_approved_start",()=>waitForInquiryStart({start,cutoff,clock,sleep}));
 
  const authenticate=secret=>(url,options)=>transport(url,{
   ...options,headers:{...options.headers,Authorization:"Bearer "+secret,Accept:"application/json"}
@@ -148,11 +158,7 @@ export async function executeFreshControlledInquiry({
     const record=await phase("recheck_booking_and_audit",()=>cf.readback({ratePlanId:quote.ratePlanId,guest}));
     return {activeVersion:current.version,recoveryVersion:BASELINE_VERSION,attemptCount:0,record};
    },
-   waitForStart:()=>phase("wait_for_approved_start",async()=>{
-    const wait=Date.parse(start)-clock();
-    if(wait>60000)throw Error("fresh_inquiry_start_not_ready");
-    if(wait>0)await sleep(wait+50);
-   }),
+   waitForStart:async()=>{},
    deploy:()=>phase("activate_and_verify_worker",ops.deploy),
    verifyBeforeInvocation:()=>phase("verify_active_runtime_and_privacy",ops.verifyBeforeInvocation),
    verifyAudit:async approval=>{

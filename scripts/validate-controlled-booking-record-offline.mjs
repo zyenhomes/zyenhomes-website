@@ -357,6 +357,11 @@ console.log("PASS: January 10–12 Plater booking verifies exact quote provenanc
     assert.deepEqual([row.property_id,row.check_in,row.check_out,row.guests],["109-plater","2027-01-13","2027-01-15",6]);
     assert.deepEqual(read.get(prior.request_id),prior);
     assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts").get().n,0);
+    const writes=f.writes();
+    assert.deepEqual(await store.reconcilePlaterJan13Inquiry(),{
+      requestId:PLATER_JAN13_REQUEST_ID,quoteId:q.quoteId,syncStatus:"pending",attemptCount:0,auditRows:0,audit:[]
+    });
+    assert.equal(f.writes(),writes);
     assert.equal((await store.verifyPlaterJan13PreparedInquiry({guest:input.guest})).attemptCount,0);
     f.db.prepare("UPDATE booking_requests SET property_id=?,check_in=?,check_out=?,guesty_sync_claim_token=? WHERE request_id=?")
       .run(row.property_id,row.check_in,row.check_out,"fixture-claim",prior.request_id);
