@@ -42,7 +42,9 @@ For an authorized rollback, first verify the exact version currently serving tra
 
 ## Exact-version artifact read
 
-The staged **Inspect Exact Production Worker Modules (Read Only)** workflow makes one GET to Cloudflare's version endpoint with `include=modules`, pinned to `4a996889-13c9-4e63-bf73-c8a963534217`. It requires an exact reviewed `main` commit input and the existing protected production environment. The open PR is an offline review location. A separate decision is needed to land the read-only workflow on an allowed branch before any dispatch.
+[Exact-version inspection on main](https://github.com/zyenhomes/zyenhomes-website/actions/runs/47618367160) read `4a996889-13c9-4e63-bf73-c8a963534217` with `include=modules`. It found one module and all six expected secret binding names and types. The job reported `unverified_no_pinned_build` and `secretPreservationVerified: false`.
+
+[The most recent successful booking API deploy found in the reviewed main workflow history](https://github.com/zyenhomes/zyenhomes-website/actions/runs/42635374314) deployed version `533327db-9131-4809-9eb1-18d2366bcdc9` from commit `d2b320a9aeba887f0fa3c3b6a41822e8e42f5204`. That run cannot establish build provenance for `4a996889-13c9-4e63-bf73-c8a963534217`.
 
 There is currently no independently rebuilt, verified repository artifact for this production version. The protected workflow therefore reports parity as unverified. The comparison routine accepts a separately reviewed manifest with the baseline Worker/version, exact build commit, entry module, and one SHA-256 digest per module. Match requires equal entry modules and the same complete set of module names and digests. Source bytes and digests stay in process memory and are excluded from workflow output.
 
