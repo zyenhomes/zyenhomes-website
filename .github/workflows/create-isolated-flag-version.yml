@@ -767,7 +767,7 @@ jobs:
           JS
   create_plater_controlled_quote:
     # Disabled pending explicit approval for one 109 Plater quote for January 13–15, 2027.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_PLATER_JAN13_QUOTE_ONLY {0}', github.sha) }}
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('CREATE_ONE_FRESH_PLATER_JAN13_QUOTE_ONLY {0}', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -789,7 +789,7 @@ jobs:
           APPROVAL: ${{ inputs.confirmation }}
         run: |
           set -euo pipefail
-          node scripts/authorize-controlled-quote.mjs --plater-jan13-quote-only
+          node scripts/authorize-controlled-quote.mjs --fresh-plater-jan13-quote-only
 
 
       - name: Validate controlled quote safety offline
@@ -816,12 +816,12 @@ jobs:
           GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          node scripts/authorize-controlled-quote.mjs --plater-jan13-quote-only
+          node scripts/authorize-controlled-quote.mjs --fresh-plater-jan13-quote-only
           node --experimental-default-type=module <<'JS'
           import {requestGuestyOpenApiToken} from "./cloudflare/guesty-open-api-auth.js";
-          import {runClaimedPlaterJan13QuoteOnly} from "./scripts/controlled-guesty-quote-claim.mjs";
+          import {runClaimedFreshPlaterJan13QuoteOnly} from "./scripts/controlled-guesty-quote-claim.mjs";
 
-          const quote=await runClaimedPlaterJan13QuoteOnly({
+          const quote=await runClaimedFreshPlaterJan13QuoteOnly({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,
             token:process.env.CLOUDFLARE_API_TOKEN,
             runId:process.env.GITHUB_RUN_ID,commitSha:process.env.GITHUB_SHA,

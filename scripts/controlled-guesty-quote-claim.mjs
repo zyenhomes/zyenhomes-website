@@ -1,5 +1,5 @@
 // Isolated test quote authorization. No default network transport or CLI.
-import {APPROVED_PLATER_QUOTE,APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_PLATER_JAN13_QUOTE,APPROVED_PLATER_QUOTE,APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,PLATER_TEST_BOOKING,PLATER_JAN10_TEST_BOOKING,PLATER_JAN13_TEST_BOOKING,createControlledQuote} from "./controlled-guesty-quote.mjs";
 
@@ -189,6 +189,17 @@ export const PLATER_JAN13_QUOTE_ONLY_TEST_KEY="quote-109-plater-20270113-2027011
 
 export async function runClaimedPlaterJan13QuoteOnly({account,token,transport,...input}={}){
   const store=await openQuoteStore({account,token,transport},PLATER_JAN13_QUOTE_ONLY_TEST_KEY,CLAIM_QUOTE_SQL,[]);
+  return runClaimedControlledQuote({...input,store,transport,booking:PLATER_JAN13_TEST_BOOKING});
+}
+
+export const FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY="quote-109-plater-20270113-20270115-6-v2";
+export const CLAIM_FRESH_PLATER_JAN13_QUOTE_ONLY_SQL=[CLAIM_FROM_PENDING_BOOKING,CLAIM_ONCE].join("\n");
+
+export async function runClaimedFreshPlaterJan13QuoteOnly({account,token,transport,...input}={}){
+  const store=await openQuoteStore({account,token,transport},FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY,
+    CLAIM_FRESH_PLATER_JAN13_QUOTE_ONLY_SQL,[
+      ...auditIdentity(PLATER_JAN13_QUOTE_ONLY_TEST_KEY,APPROVED_PLATER_JAN13_QUOTE),"controlled-109-20270113-20270115-v1"
+    ]);
   return runClaimedControlledQuote({...input,store,transport,booking:PLATER_JAN13_TEST_BOOKING});
 }
 
