@@ -79,3 +79,13 @@ A reviewed promotion should pin the candidate, rollback version, commit, and fir
 ### Rollback review
 
 Proposed rollback target: `4a996889-13c9-4e63-bf73-c8a963534217`. A subsequent rollback would require separate explicit authorization. Require the exact candidate at 100% before the rollback, confirm the rollback version still matches reviewed metadata and both flags are disabled, then restore the pinned rollback version at 100% and verify the deployment and flags by read-back. An unexpected active deployment, split traffic, wrong flags, or uncertain response blocks further writes. No automatic rollback or retry is part of this review.
+
+### Production promotion verified
+
+[Promotion run 48185164596](https://github.com/zyenhomes/zyenhomes-website/actions/runs/48185164596) succeeded on attempt one. Cloudflare read-back confirmed that `e843554a-3d79-4298-8ddc-bbef21c31c53` serves 100% of production traffic, `GUESTY_WEBHOOKS_ENABLED=true`, and `BOOKING_REQUESTS_ENABLED=false`. Main commit `3b6a2f994be81e8381657b24ab5cdc4d83d9c3aa` closed the promotion gate. Rollback was skipped; the designated version remains `4a996889-13c9-4e63-bf73-c8a963534217`.
+
+### Controlled signed webhook test
+
+[Guesty subscription creation](https://github.com/zyenhomes/zyenhomes-website/actions/runs/41665001125) and [signing-secret installation](https://github.com/zyenhomes/zyenhomes-website/actions/runs/41902067644) previously completed. Confirm the existing subscription still targets `/api/webhooks/guesty/messages` for `reservation.messageSent` before using it. The [archive schema preflight](https://github.com/zyenhomes/zyenhomes-website/actions/runs/42052988709) is historical evidence. Confirm a read-only production archive check is available before sending.
+
+After separate approval, use exactly one outbound message in the controlled Zyen Test inquiry `6b182317349b18b97bf09bb0` at 109 Plater Street, with a unique marker. Let Guesty sign and deliver the event normally. Verify the matching delivery outcome and exactly one corresponding row in `guesty_message_events` using a scoped read-only query. Report the safe event ID, delivery status and row count. A booking confirmation, message to a real guest, subscription change, secret access, manual replay, retry, or rollback is outside this test.
