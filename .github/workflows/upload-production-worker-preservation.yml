@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    if: ${{ false && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('UPLOAD_ONE_UNDEPLOYED_WORKER {0} 4a996889-13c9-4e63-bf73-c8a963534217', github.sha) }}
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('UPLOAD_ONE_UNDEPLOYED_WORKER {0} 4a996889-13c9-4e63-bf73-c8a963534217', github.sha) }}
     runs-on: ubuntu-latest
     environment: cloudflare-production
     timeout-minutes: 5
