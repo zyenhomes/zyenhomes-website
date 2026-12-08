@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {RESERVATION_ID,VERIFY_COMMAND,verifyPlaterReservation} from "./verify-plater-jan13-reservation-readonly.mjs";
+import {RESERVATION_ID,SOURCE_QUOTE_ID,VERIFY_COMMAND,verifyPlaterReservation} from "./verify-plater-jan13-reservation-readonly.mjs";
 import {APPROVED_FRESH_PLATER_JAN13_QUOTE} from "./controlled-booking-identity.mjs";
 import {PLATER_JAN13_TEST_BOOKING as booking} from "./controlled-guesty-quote.mjs";
 
@@ -7,14 +7,21 @@ const head="a".repeat(40);
 const env={GITHUB_SHA:head,GITHUB_REPOSITORY:"zyenhomes/zyenhomes-website",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",
  GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_RUN_ATTEMPT:"1",APPROVAL:VERIFY_COMMAND+" "+head+" "+RESERVATION_ID,
  GUESTY_OPEN_API_AUTH_ENABLED:"true",GUESTY_OPEN_API_CLIENT_ID:"fixture-client",GUESTY_OPEN_API_CLIENT_SECRET:"fixture-secret"};
-const quoteCases = {
- "quote-omitted": {fields:{}, result:"missing"},
- "quote-null": {fields:{quoteId:null}, result:"missing"},
- "quote-empty": {fields:{quoteId:""}, result:"missing"},
- "quote-invalid": {fields:{quoteId:{value:APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId}}, result:"invalid"},
- "quote-different": {fields:{quoteId:"c".repeat(24)}, result:"mismatch"}
+const inquiryId = "6b180d02af17fd418ff8ca7f";
+assert.equal(APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId,inquiryId);
+assert.equal(SOURCE_QUOTE_ID,"6b180d028203a8bff00558ed");
+const referenceCases = {
+ "quote-omitted": {fields:{quoteId:undefined}, quote:"missing"},
+ "quote-null": {fields:{quoteId:null}, quote:"missing"},
+ "quote-empty": {fields:{quoteId:""}, quote:"missing"},
+ "quote-invalid": {fields:{quoteId:{value:APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId}}, quote:"invalid"},
+ "quote-different": {fields:{quoteId:"c".repeat(24)}, quote:"mismatch"},
+ "inquiry-omitted": {fields:{inquiryId:undefined}, inquiry:"missing"},
+ "inquiry-invalid": {fields:{inquiryId:[inquiryId]}, inquiry:"invalid"},
+ "inquiry-different": {fields:{inquiryId:"c".repeat(24)}, inquiry:"mismatch"},
+ "swapped-ids": {fields:{inquiryId:SOURCE_QUOTE_ID,quoteId:inquiryId}, inquiry:"mismatch",quote:"mismatch"}
 };
-for(const scenario of ["match","mismatch",...Object.keys(quoteCases),"wrong-id","auth-error","read-error","replay","wrong-ref"]){
+for(const scenario of ["match","mismatch",...Object.keys(referenceCases),"wrong-id","auth-error","read-error","replay","wrong-ref"]){
  const calls=[];
  const transport=async(url,options)=>{
   calls.push(options.method);
@@ -31,16 +38,18 @@ for(const scenario of ["match","mismatch",...Object.keys(quoteCases),"wrong-id",
    "&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false");
   if(scenario==="read-error")return new Response(null,{status:503});
   return Response.json([{_id:scenario==="wrong-id"?"b".repeat(24):RESERVATION_ID,status:"inquiry",
-   accountId:booking.accountId,...(quoteCases[scenario]?.fields??{quoteId:APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId}),
+   accountId:booking.accountId,inquiryId,quoteId:SOURCE_QUOTE_ID,...referenceCases[scenario]?.fields,
    stay:[{unitTypeId:booking.listingId,checkInDateLocalized:booking.checkIn,checkOutDateLocalized:booking.checkOut,
     guestsCount:scenario==="mismatch"?7:booking.guests}],privateFixture:"never report"}]);
  };
  const configured={...env,...(scenario==="replay"?{GITHUB_RUN_ATTEMPT:"2"}:
   scenario==="wrong-ref"?{APPROVAL:VERIFY_COMMAND+" "+head+" "+"b".repeat(24)}:{})};
  const run=()=>verifyPlaterReservation({env:configured,head,transport});
- if(scenario==="match"||scenario==="mismatch"||quoteCases[scenario])assert.deepEqual(await run(),{
-  reservationId:RESERVATION_ID,inquiry:true,accountMatches:true,quoteMatches:!quoteCases[scenario],
-  quoteLink:quoteCases[scenario]?.result??"match",listingMatches:true,
+ if(scenario==="match"||scenario==="mismatch"||referenceCases[scenario])assert.deepEqual(await run(),{
+  reservationId:RESERVATION_ID,inquiry:true,accountMatches:true,inquiryIdMatches:!referenceCases[scenario]?.inquiry,
+  inquiryLink:referenceCases[scenario]?.inquiry??"match",
+  quoteMatches:!referenceCases[scenario]?.quote,
+  quoteLink:referenceCases[scenario]?.quote??"match",listingMatches:true,
   datesMatch:true,guestCountMatches:scenario!=="mismatch"
  });
  else await assert.rejects(run,{message:{
@@ -49,4 +58,4 @@ for(const scenario of ["match","mismatch",...Object.keys(quoteCases),"wrong-id",
  }[scenario]});
  assert.deepEqual(calls,["replay","wrong-ref"].includes(scenario)?[]:scenario==="auth-error"?["POST"]:["POST","GET"]);
 }
-console.log("PASS: exact reservation authorization, one OAuth request and one GET, strict identity, and sanitized quote evidence");
+console.log("PASS: exact reservation authorization, one OAuth request and one GET, strict identity, and independent sanitized inquiry and quote evidence");

@@ -9,10 +9,14 @@ import {retrieveV3Reservation} from "../cloudflare/guesty-nonblocking-runtime-ca
 export const RESERVATION_ID="6b182317349b18b97bf09bb0";
 export const VERIFY_COMMAND="VERIFY_PLATER_JAN13_RESERVATION_READ_ONLY";
 
-function quoteEvidence(quoteId) {
-  if (quoteId == null || quoteId === "") return "missing";
-  if (typeof quoteId !== "string" || !/^[a-f0-9]{24}$/i.test(quoteId)) return "invalid";
-  return quoteId === APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId ? "match" : "mismatch";
+// Guesty API Support confirmed that this reservation stores the submitted ID
+// as inquiryId and returns a separate source quote ID in the top-level quoteId.
+export const SOURCE_QUOTE_ID = "6b180d028203a8bff00558ed";
+
+function referenceEvidence(id, expectedId) {
+  if (id == null || id === "") return "missing";
+  if (typeof id !== "string" || !/^[a-f0-9]{24}$/i.test(id)) return "invalid";
+  return id === expectedId ? "match" : "mismatch";
 }
 
 export async function verifyPlaterReservation({env,head,transport}={}){
@@ -36,11 +40,14 @@ export async function verifyPlaterReservation({env,head,transport}={}){
     }
   });
   const stay=Array.isArray(reservation.stay)&&reservation.stay.length===1?reservation.stay[0]:null;
-  const quoteLink = quoteEvidence(reservation.quoteId);
+  const inquiryLink = referenceEvidence(reservation.inquiryId, APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId);
+  const quoteLink = referenceEvidence(reservation.quoteId, SOURCE_QUOTE_ID);
   return Object.freeze({
     reservationId:RESERVATION_ID,
     inquiry:reservation.status==="inquiry",
     accountMatches:reservation.accountId===booking.accountId,
+    inquiryIdMatches:inquiryLink==="match",
+    inquiryLink,
     quoteMatches:quoteLink==="match",
     quoteLink,
     listingMatches:stay?.unitTypeId===booking.listingId,
