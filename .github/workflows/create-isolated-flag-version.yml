@@ -1147,7 +1147,7 @@ jobs:
           JS
   link_fresh_controlled_quote:
     # Disabled pending explicit approval for the isolated booking update.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && startsWith(inputs.confirmation, 'LINK_ONE_FRESH_CONTROLLED_QUOTE ') }}
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('LINK_ONE_FRESH_PLATER_JAN13_QUOTE {0} 6b180d02af17fd418ff8ca7f', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1182,16 +1182,17 @@ jobs:
         run: |
           node --input-type=module <<'JS'
           import {execFileSync} from "node:child_process";
-          import {openControlledBookingStore,VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-record.mjs";
+          import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
+          import {APPROVED_FRESH_PLATER_JAN13_QUOTE} from "./scripts/controlled-booking-identity.mjs";
           const head=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
           if(head!==process.env.GITHUB_SHA||
-             process.env.APPROVAL!=="LINK_ONE_FRESH_CONTROLLED_QUOTE "+head+" "+VERIFIED_FRESH_QUOTE.quoteId)
+             process.env.APPROVAL!=="LINK_ONE_FRESH_PLATER_JAN13_QUOTE "+head+" "+APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId)
             throw Error("fresh_quote_link_approval_required");
-          if(Date.parse(VERIFIED_FRESH_QUOTE.expiresAt)<=Date.now())throw Error("fresh_quote_expired");
+          if(Date.parse(APPROVED_FRESH_PLATER_JAN13_QUOTE.expiresAt)<=Date.now())throw Error("fresh_quote_expired");
           const store=await openControlledBookingStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
           });
-          const result=await store.linkFreshQuote({
+          const result=await store.linkFreshPlaterJan13Quote({
             guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}
           });
           console.log(JSON.stringify(result));

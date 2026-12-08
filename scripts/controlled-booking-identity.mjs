@@ -71,3 +71,9 @@ export const APPROVED_PLATER_JAN13_QUOTE=Object.freeze({
   sourceRun:"47960265371",sourceCommit:"daa5b6e5d3a1b7b2afacf77acede7e61e989d929",
   ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:255060
 });
+
+export const APPROVED_FRESH_PLATER_JAN13_QUOTE=Object.freeze({
+  quoteId:"6b180d02af17fd418ff8ca7f",expiresAt:"2026-12-09T13:58:26.439Z",
+  sourceRun:"48074936680",sourceCommit:"2164304462829ac0ef0e720ab5c886a9ffe1f0af",
+  ratePlanId:"default-rateplan-id",currency:"CAD",totalCents:255060
+});

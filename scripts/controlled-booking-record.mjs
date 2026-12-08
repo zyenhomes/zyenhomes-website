@@ -1,8 +1,8 @@
 // Isolated-only booking record preparation. No implicit network or CLI.
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,PLATER_TEST_BOOKING,PLATER_JAN10_TEST_BOOKING,PLATER_JAN13_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {PLATER_JAN13_QUOTE_ONLY_TEST_KEY,PLATER_JAN10_QUOTE_TEST_KEY,FRESH_PLATER_QUOTE_TEST_KEY,PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {APPROVED_PLATER_JAN13_QUOTE,APPROVED_PLATER_JAN10_QUOTE,APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
+import {FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY,PLATER_JAN13_QUOTE_ONLY_TEST_KEY,PLATER_JAN10_QUOTE_TEST_KEY,FRESH_PLATER_QUOTE_TEST_KEY,PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {APPROVED_FRESH_PLATER_JAN13_QUOTE,APPROVED_PLATER_JAN13_QUOTE,APPROVED_PLATER_JAN10_QUOTE,APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
 export const FRESH_BOOKING_QUOTE_TEST_KEY=POST_RUN_130_QUOTE_TEST_KEY;
@@ -274,6 +274,21 @@ export async function openControlledBookingStore({account,token,transport}={}){
         throw Error("fresh_inquiry_duplicate_claim_blocked");
       return record;
   }
+  async function linkVerifiedQuote({contactInfo,expected,prior,requestId,propertyId,booking,testKey}){
+      const r=await query(LINK_FRESH_QUOTE_SQL,[
+        expected.quoteId,String(expected.totalCents),requestId,propertyId,
+        booking.checkIn,booking.checkOut,String(booking.guests),
+        contactInfo.name,contactInfo.email,contactInfo.phone,
+        prior.quoteId,String(prior.totalCents),requestId,expected.quoteId,
+        testKey,expected.quoteId,expected.expiresAt,expected.ratePlanId,
+        String(expected.totalCents),expected.sourceRun,expected.sourceCommit
+      ]);
+      const row=r.results[0];
+      if(r.meta.changes!==1||r.results.length!==1||row.request_id!==requestId||
+         row.guesty_quote_id!==expected.quoteId||row.quote_total_cents!==expected.totalCents)
+        throw Error("fresh_quote_link_unverified_do_not_retry");
+      return Object.freeze({requestId:row.request_id,quoteId:row.guesty_quote_id,totalCents:row.quote_total_cents});
+  }
   return Object.freeze({
     preflight,
     readPreparedRecord,
@@ -297,19 +312,13 @@ export async function openControlledBookingStore({account,token,transport}={}){
       const contactInfo=contact(guest,expected.quoteId);
       const status=await preflight();
       if(status.quoteAttempts!==1||status.bookingRecords!==1)throw Error("controlled_record_not_ready");
-      const r=await query(LINK_FRESH_QUOTE_SQL,[
-        expected.quoteId,String(expected.totalCents),CONTROLLED_REQUEST_ID,PROPERTY_ID,
-        TEST_BOOKING.checkIn,TEST_BOOKING.checkOut,String(TEST_BOOKING.guests),
-        contactInfo.name,contactInfo.email,contactInfo.phone,
-        RUN_130_CONSUMED_QUOTE.quoteId,String(RUN_130_CONSUMED_QUOTE.totalCents),CONTROLLED_REQUEST_ID,expected.quoteId,
-        FRESH_BOOKING_QUOTE_TEST_KEY,expected.quoteId,expected.expiresAt,expected.ratePlanId,
-        String(expected.totalCents),expected.sourceRun,expected.sourceCommit
-      ]);
-      const row=r.results[0];
-      if(r.meta.changes!==1||r.results.length!==1||row.request_id!==CONTROLLED_REQUEST_ID||
-         row.guesty_quote_id!==expected.quoteId||row.quote_total_cents!==expected.totalCents)
-        throw Error("fresh_quote_link_unverified_do_not_retry");
-      return Object.freeze({requestId:row.request_id,quoteId:row.guesty_quote_id,totalCents:row.quote_total_cents});
+      return linkVerifiedQuote({contactInfo,expected,prior:RUN_130_CONSUMED_QUOTE,requestId:CONTROLLED_REQUEST_ID,
+       propertyId:PROPERTY_ID,booking:TEST_BOOKING,testKey:FRESH_BOOKING_QUOTE_TEST_KEY});
+    },
+    linkFreshPlaterJan13Quote({guest}={}){
+      const expected=APPROVED_FRESH_PLATER_JAN13_QUOTE;
+      return linkVerifiedQuote({contactInfo:contact(guest,expected.quoteId),expected,prior:APPROVED_PLATER_JAN13_QUOTE,
+       requestId:PLATER_JAN13_REQUEST_ID,propertyId:"109-plater",booking:PLATER_JAN13_TEST_BOOKING,testKey:FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY});
     },
     async inspectInquiryAudit({expectedQuoteId}={}){
       const status=await preflight();
