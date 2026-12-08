@@ -1088,6 +1088,31 @@ jobs:
           console.log("PASS: isolated pending 109 Plater booking and zero inquiry attempts verified");
           console.log(JSON.stringify(record));
           JS
+  verify_plater_jan13_reservation_read_only:
+    # Closed pending explicit approval for one exact reservation verification.
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('VERIFY_PLATER_JAN13_RESERVATION_READ_ONLY {0} 6b182317349b18b97bf09bb0', github.sha) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify the reservation read contract offline
+        run: node scripts/validate-plater-jan13-reservation-readonly.mjs
+      - name: Verify the existing Guesty inquiry without submitting anything
+        env:
+          APPROVAL: ${{ inputs.confirmation }}
+          GUESTY_OPEN_API_AUTH_ENABLED: "true"
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
+        run: node scripts/verify-plater-jan13-reservation-readonly.mjs
+
   reconcile_plater_inquiry:
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (inputs.confirmation == format('RECONCILE_PLATER_INQUIRY {0} 6b142172a04439a5a93b681b 47590719178', github.sha) || inputs.confirmation == format('RECONCILE_FRESH_PLATER_INQUIRY {0} 6b158e9264f265543363ccd0 47681955685', github.sha) || inputs.confirmation == format('RECONCILE_PLATER_JAN10_INQUIRY {0} 6b16040379a3f3c72b9e05f2 47875375620', github.sha) || inputs.confirmation == format('RECONCILE_PLATER_JAN13_INQUIRY {0} 6b175a5daa36d7f37fd17c37 48068400032', github.sha) || inputs.confirmation == format('RECONCILE_FRESH_PLATER_JAN13_INQUIRY {0} 6b180d02af17fd418ff8ca7f 48093210697', github.sha) || inputs.confirmation == format('VERIFY_PLATER_CLAIM_GUARD {0} 6b158e9264f265543363ccd0 47681955685', github.sha)) }}
     runs-on: ubuntu-latest
