@@ -96,12 +96,30 @@ function preservationPreflight(version) {
   return {complete: missing.length === 0, missing};
 }
 
-export async function inspectExactProductionArtifact({account,token,transport,reference,preservationOnly=false}={}){
+function compatibilityFlagsReport(version) {
+ const runtime=version.resources?.script_runtime;
+ const date=runtime?.compatibility_date;
+ if(typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date))
+  return {verified:false,reason:"runtime_date_unavailable"};
+ const parsed=new Date(date);
+ if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==date)
+  return {verified:false,reason:"runtime_date_invalid"};
+ // The Get Worker Script Version contract omits this field when there are no explicit flags.
+ const flags=Object.hasOwn(runtime,"compatibility_flags")?runtime.compatibility_flags:[];
+ if(!Array.isArray(flags)||!flags.every(flag=>typeof flag==="string"&&/^[a-z][a-z0-9_]*$/.test(flag))||
+    new Set(flags).size!==flags.length)
+  return {verified:false,reason:"compatibility_flags_invalid"};
+ return {verified:true,compatibilityDate:date,explicitFlags:[...flags]};
+}
+
+export async function inspectExactProductionArtifact({account,token,transport,reference,preservationOnly=false,compatibilityFlagsOnly=false}={}){
  if(!/^[0-9a-f]{32}$/i.test(account??"")||typeof token!=="string"||!token.trim()||typeof transport!=="function")
   throw Error("Missing credentials for exact-version read");
  const pinned=readReference(reference);
- const url="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers/workers/"+WORKER+
-  "/versions/"+REVIEW_VERSION+"?include=modules";
+ const versionPath=(compatibilityFlagsOnly?"/workers/scripts/":"/workers/workers/")+WORKER+
+  "/versions/"+REVIEW_VERSION;
+ const url="https://api.cloudflare.com/client/v4/accounts/"+account+versionPath+
+  (compatibilityFlagsOnly?"":"?include=modules");
  let response;
  try{
   response=await transport(url,{method:"GET",redirect:"error",headers:{Authorization:"Bearer "+token,Accept:"application/json"},
@@ -113,6 +131,7 @@ export async function inspectExactProductionArtifact({account,token,transport,re
  const version=payload?.result;
  if(payload?.success!==true||version?.id!==REVIEW_VERSION)
   throw Error("Exact production version identity could not be verified");
+ if(compatibilityFlagsOnly)return compatibilityFlagsReport(version);
  if(preservationOnly)return preservationPreflight(version);
  const modules=moduleMap(version.modules,"content_base64",digestContent);
  if(!modules.has(version.main_module))throw Error("Deployed entry module missing");
@@ -140,13 +159,17 @@ export async function inspectExactProductionArtifact({account,token,transport,re
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  try{
   const preservationOnly=process.argv[2]==="--preservation-preflight";
-  const referencePath=preservationOnly?undefined:process.argv[2];
+  const compatibilityFlagsOnly=process.argv[2]==="--compatibility-flags";
+  const referencePath=preservationOnly||compatibilityFlagsOnly?undefined:process.argv[2];
   const reference=referencePath===undefined?undefined:JSON.parse(readFileSync(referencePath,"utf8"));
   const result=await inspectExactProductionArtifact({account:process.env.CLOUDFLARE_ACCOUNT_ID?.trim(),
-   token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch,reference,preservationOnly});
+   token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch,reference,preservationOnly,compatibilityFlagsOnly});
   console.log(JSON.stringify(result));
-  if(preservationOnly?!result.complete:result.parity==="mismatch"||result.missingExpectedSecretBindings.length)
+  if(compatibilityFlagsOnly){
+   if(!result.verified)process.exitCode=1;
+  }else if(preservationOnly?!result.complete:result.parity==="mismatch"||result.missingExpectedSecretBindings.length){
    process.exitCode=1;
+  }
  }catch(error){
   // Parsing errors can include file contents. Emit a fixed message for unexpected input failures.
   console.error(error instanceof SyntaxError?"Invalid pinned build JSON":error.code?"Pinned build reference could not be read":error.message);

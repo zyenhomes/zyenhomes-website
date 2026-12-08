@@ -96,3 +96,40 @@ assert.ok(absent.missing.includes("binding:GUESTY_WEBHOOK_SECRET"));
 await assert.rejects(preservationFixture(version=>{version.id="latest"}).run(undefined,true),
  /identity could not be verified/);
 console.log("PASS: exact-version preservation preflight reports only input completeness and missing metadata");
+
+async function flagsFixture(runtime,id=REVIEW_VERSION,expectedError) {
+ let calls=0;
+ const run=()=>inspectExactProductionArtifact({account,token,compatibilityFlagsOnly:true,
+  transport:async(url,options)=>{
+   assert.equal(++calls,1);
+   assert.equal(url,"https://api.cloudflare.com/client/v4/accounts/"+account+
+    "/workers/scripts/zyenhomes-booking-api/versions/"+REVIEW_VERSION);
+   assert.equal(options.method,"GET");
+   assert.equal(options.redirect,"error");
+   assert.equal(options.body,undefined);
+   return {ok:true,json:async()=>({success:true,result:{id,resources:{script_runtime:runtime,
+    get bindings(){throw Error("Binding values must remain unread");}}}})};
+  }});
+ if(expectedError)await assert.rejects(run,expectedError);
+ else {
+  const result=await run();
+  assert.equal(calls,1);
+  return result;
+ }
+ assert.equal(calls,1);
+}
+const date="2026-01-01";
+for(const [fields,explicitFlags] of [
+ [{},[]],
+ [{compatibility_flags:[]},[]],
+ [{compatibility_flags:["nodejs_compat","no_global_navigator"]},["nodejs_compat","no_global_navigator"]]
+])assert.deepEqual(await flagsFixture({compatibility_date:date,...fields}),
+ {verified:true,compatibilityDate:date,explicitFlags});
+for(const value of [null,"nodejs_compat",[42],["bad flag"],["nodejs_compat","nodejs_compat"]]){
+ assert.deepEqual(await flagsFixture({compatibility_date:date,compatibility_flags:value}),
+  {verified:false,reason:"compatibility_flags_invalid"});
+}
+assert.deepEqual(await flagsFixture(undefined),{verified:false,reason:"runtime_date_unavailable"});
+assert.deepEqual(await flagsFixture({compatibility_date:"2026-02-30"}),{verified:false,reason:"runtime_date_invalid"});
+await flagsFixture({compatibility_date:date},"latest",/identity could not be verified/);
+console.log("PASS: exact-version flags distinguish explicit, omitted and malformed metadata");
