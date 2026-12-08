@@ -2210,7 +2210,7 @@ jobs:
 
   run_fresh_controlled_inquiry:
     # Closed pending exact-commit, quote, checksum and execution-window approval.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && (startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) || startsWith(inputs.confirmation, format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} ', github.sha))) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} 6b180d02af17fd418ff8ca7f 51d96b2c3233ae674220765395d0b51b4228c0cacba080b0ade39f9a683ddccc 2026-12-08T15:30:00.000Z 2026-12-08T15:45:00.000Z', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: guesty-webhook-activation
@@ -2261,11 +2261,10 @@ jobs:
     needs: run_fresh_controlled_inquiry
     # Disabled until explicit approval covers independent recovery.
     if: >-
-      ${{ always() && false && github.event_name == 'workflow_dispatch' &&
+      ${{ always() && github.event_name == 'workflow_dispatch' &&
           github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' &&
-          (startsWith(inputs.confirmation, format('RECOVER_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) ||
-           ((startsWith(inputs.confirmation, format('RUN_ONE_FRESH_CONTROLLED_INQUIRY {0} ', github.sha)) || startsWith(inputs.confirmation, format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} ', github.sha))) &&
-            (needs.run_fresh_controlled_inquiry.result == 'failure' || needs.run_fresh_controlled_inquiry.result == 'cancelled'))) }}
+          (inputs.confirmation == format('RUN_ONE_PLATER_CONTROLLED_INQUIRY {0} 6b180d02af17fd418ff8ca7f 51d96b2c3233ae674220765395d0b51b4228c0cacba080b0ade39f9a683ddccc 2026-12-08T15:30:00.000Z 2026-12-08T15:45:00.000Z', github.sha)) &&
+          (needs.run_fresh_controlled_inquiry.result == 'failure' || needs.run_fresh_controlled_inquiry.result == 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
