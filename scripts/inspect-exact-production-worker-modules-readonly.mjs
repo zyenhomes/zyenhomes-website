@@ -49,7 +49,7 @@ const preservationBindings = new Map([
     .map(key => [key, "secret_text"])
 ]);
 
-function preservationPreflight(version) {
+export function preservationPreflight(version) {
   const missing = [];
   const modules = Array.isArray(version.modules) ? version.modules : [];
   const moduleNames = modules.map(module => module?.name);
@@ -96,7 +96,7 @@ function preservationPreflight(version) {
   return {complete: missing.length === 0, missing};
 }
 
-function compatibilityFlagsReport(version) {
+export function compatibilityFlagsReport(version) {
  const runtime=version.resources?.script_runtime;
  const date=runtime?.compatibility_date;
  if(typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date))
