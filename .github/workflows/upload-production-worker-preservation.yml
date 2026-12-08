@@ -1,0 +1,38 @@
+name: Upload One Undeployed Production Worker Candidate
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact reviewed main commit SHA
+        required: true
+        type: string
+      confirmation:
+        description: UPLOAD_ONE_UNDEPLOYED_WORKER followed by exact commit SHA and baseline UUID
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: zyenhomes-booking-api-production
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: ${{ false && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('UPLOAD_ONE_UNDEPLOYED_WORKER {0} 4a996889-13c9-4e63-bf73-c8a963534217', github.sha) }}
+    runs-on: ubuntu-latest
+    environment: cloudflare-production
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-production-worker-preservation-offline.mjs
+      - run: node scripts/upload-production-worker-preservation.mjs
+        env:
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          UPLOAD_APPROVAL: ${{ inputs.confirmation }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
