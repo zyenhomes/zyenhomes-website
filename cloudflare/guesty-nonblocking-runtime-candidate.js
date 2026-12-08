@@ -1,3 +1,4 @@
+import {v3ReservationReadUrl} from "./guesty-nonblocking-contract.js";
 import {V2_ID} from "../scripts/v2-inquiry-identity.mjs";
 import {PLATER_JAN13_TEST_BOOKING} from "../scripts/controlled-guesty-quote.mjs";
 import {PLATER_JAN13_REQUEST_ID} from "../scripts/controlled-booking-record.mjs";
@@ -46,19 +47,13 @@ export function parseV3Reservation(raw, id) {
   return reservation;
 }
 export async function retrieveV3Reservation({id,getToken,transport}) {
-  if (typeof id !== "string" || !/^[a-f0-9]{24}$/i.test(id)) {
-    throw Error("invalid_reservation_id");
-  }
+  const url = v3ReservationReadUrl(id);
 
   const token = await getToken();
 
   if (typeof token !== "string" || !token.trim()) {
     throw Error("invalid_access_token");
   }
-
-  const url = "https://open-api.guesty.com/v1/reservations-v3?reservationIds=" +
-    encodeURIComponent(id) +
-    "&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false";
 
   const deadline = boundedSignal(15000);
   try {

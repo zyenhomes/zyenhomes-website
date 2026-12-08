@@ -43,3 +43,10 @@ export const INQUIRY_FAILURE_STAGES=Object.freeze([
  "environment","record_read","provenance","quote_read","quote_validation","payload","auth",
  "claim","submission_preflight","submission_window","submission","reservation_read","outcome_audit"
 ]);
+
+// Guesty's v3 retrieval expects one ID using array query syntax.
+export function v3ReservationReadUrl(id){
+ if(typeof id!=="string"||! /^[a-f0-9]{24}$/i.test(id))throw Error("invalid_reservation_id");
+ return "https://open-api.guesty.com/v1/reservations-v3?reservationIds%5B%5D="+id+
+  "&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false";
+}

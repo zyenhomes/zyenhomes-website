@@ -4,7 +4,7 @@ import {V2_ID,isV2Approval} from "../scripts/v2-inquiry-identity.mjs";
 // The authenticated route's existing hard gates remain false.
 import {APPROVED_QUOTE} from "../scripts/controlled-booking-identity.mjs";
 import {assertControlledApproval,assertControlledEnvironment} from "./guesty-nonblocking-controlled-guard.js";
-import {assertInquiryOnly,SubmissionTransportError} from "./guesty-nonblocking-contract.js";
+import {assertInquiryOnly,SubmissionTransportError,v3ReservationReadUrl} from "./guesty-nonblocking-contract.js";
 import {boundedSignal,quoteReadUrl} from "./guesty-controlled-quote-read.js";
 export {boundedSignal};
 export const MAX_ACTIVATION_MS=900000;
@@ -79,11 +79,8 @@ export function restrictControlledTransport({env,approval,transport,clock=Date.n
        body.guest.phones[0]!==approval.guestPhone)deny();
      submitted=true; // Consumed before transport, even if the result is uncertain.
    }else if(options.method==="GET"&&submitted&&!reservationRead&&options.body===undefined){
-     const u=new URL(url),id=u.searchParams.get("reservationIds");
-     if(u.origin!==origin||u.pathname!=="/v1/reservations-v3"||!id||!/^[a-f0-9]{24}$/i.test(id)||
-       [...u.searchParams.keys()].sort().join(",")!=="applyGuestFacingMerges,includePaymentsTemplate,mergeAccommodationFarePriceComponents,reservationIds"||
-       ["applyGuestFacingMerges","includePaymentsTemplate","mergeAccommodationFarePriceComponents"].some(k=>u.searchParams.get(k)!=="false"))
-       deny();
+     const id=new URL(url).searchParams.get("reservationIds[]");
+     if(!id||!/^[a-f0-9]{24}$/i.test(id)||url!==v3ReservationReadUrl(id))deny();
      reservationRead=true;
    }else deny();
    let deadline;

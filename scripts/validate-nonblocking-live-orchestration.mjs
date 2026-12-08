@@ -251,7 +251,7 @@ const httpInput = {
   transport: async (url, options) => {
     assert.equal(
       url,
-      "https://open-api.guesty.com/v1/reservations-v3?reservationIds=" +
+      "https://open-api.guesty.com/v1/reservations-v3?reservationIds%5B%5D=" +
       parserId +
       "&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false"
     );

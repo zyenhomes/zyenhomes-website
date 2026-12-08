@@ -100,7 +100,7 @@ try {
    assert.deepEqual(JSON.parse(options.body),body);
    return new Response(JSON.stringify({_id:id}),{status:201});
   }
-  assert.equal(new URL(url).searchParams.get("reservationIds"),id);
+  assert.equal(new URL(url).searchParams.get("reservationIds[]"),id);
   return new Response(JSON.stringify([{_id:id}]));
  };
  await executeWithInjectedTransport({body,token:"fixture-token",transport:mock});

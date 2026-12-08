@@ -27,7 +27,8 @@ for(const extra of [{status:"confirmed"},{ignoreCalendar:true},{paymentMethod:"c
 await assert.rejects(()=>request(base+"/v1/payments",post));
 await request(base+"/v1/reservations-v3/quote",post);
 await assert.rejects(()=>request(base+"/v1/reservations-v3/quote",post));
-await request(base+"/v1/reservations-v3?reservationIds="+"b".repeat(24)+"&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false",{...opts,method:"GET"});
+await assert.rejects(()=>request(base+"/v1/reservations-v3?reservationIds="+"b".repeat(24)+"&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false",{...opts,method:"GET"}));
+await request(base+"/v1/reservations-v3?reservationIds%5B%5D="+"b".repeat(24)+"&includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false",{...opts,method:"GET"});
 assert.equal(calls,4);
 time=Date.parse(a.expiresAt);await assert.rejects(()=>wrap()(base+"/oauth2/token",token));assert.equal(calls,4);
 for(const [file,flag] of [["isolated-worker-candidate","LIVE_EXECUTION_ENABLED"],["authenticated-route","LIVE_EXECUTION_ENABLED"],["execution-candidate","EXECUTION_ENABLED"],["live-test-candidate","LIVE_TEST_TRANSPORT_ENABLED"]]){

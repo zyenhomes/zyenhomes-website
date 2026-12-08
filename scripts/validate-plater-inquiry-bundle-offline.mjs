@@ -128,7 +128,8 @@ try{
      return Response.json({reservationId,status:"inquiry",quoteId:quote.quoteId,unitTypeId:booking.listingId},{status:201});
     }
     assert.equal(target.pathname,"/v1/reservations-v3");
-    assert.equal(target.searchParams.get("reservationIds"),reservationId);
+    assert.equal(target.searchParams.has("reservationIds"),false);
+    assert.equal(target.searchParams.get("reservationIds[]"),reservationId);
     return Response.json([{_id:reservationId,status:"inquiry",quoteId:quote.quoteId,accountId:booking.accountId,
      stay:[{unitTypeId:booking.listingId,checkInDateLocalized:booking.checkIn,checkOutDateLocalized:booking.checkOut,
       guestsCount:booking.guests}]}]);
