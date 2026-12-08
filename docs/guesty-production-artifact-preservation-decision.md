@@ -65,3 +65,17 @@ The offline workflow now rehearses combining that runtime evidence with the modu
 [GET-only dry run 48159435717](https://github.com/zyenhomes/zyenhomes-website/actions/runs/48159435717) passed on its first attempt from main commit `2e108bfd2a84a3814e53d7e54dc8d50640449ac6`. The same deployment served version `4a996889-13c9-4e63-bf73-c8a963534217` at 100% before and after the metadata reads. The in-memory plan preserved the entry module, module bytes and content types, compatibility date `2026-10-24`, and zero explicit compatibility flags. It pinned inheritance to the exact source version and proposed changing only `GUESTY_WEBHOOKS_ENABLED` to true. Booking requests remained disabled.
 
 No candidate was created. The next review is an upload-only implementation with a closed execution gate, an exact baseline recheck, one version creation request, and independent read-back of the candidate and active deployment. The read-back must verify executable modules, runtime settings, binding names/types/targets, the intended flag values, and unchanged 100% baseline traffic. Treat a failed or ambiguous creation response as requiring reconciliation without a retry. Candidate creation and promotion require separate authorizations.
+
+## Candidate deployment and rollback review
+
+[Upload-only run 48183109874](https://github.com/zyenhomes/zyenhomes-website/actions/runs/48183109874) created undeployed candidate `e843554a-3d79-4298-8ddc-bbef21c31c53` on the first attempt. Candidate read-back matched the exact module bytes, runtime settings, visible binding names/types/targets, and flag plan. The candidate enables `GUESTY_WEBHOOKS_ENABLED` only. `BOOKING_REQUESTS_ENABLED` stays false. Binding inheritance explicitly named baseline `4a996889-13c9-4e63-bf73-c8a963534217`; secret values were not read or compared. The run confirmed baseline traffic remained at 100%, and main commit `3a972189cce0873606a3b50eca44378783d537e2` closed the upload gate.
+
+### Promotion readiness
+
+Production promotion is **not authorized**. The current promotion workflow accepts distinct version IDs and checks the single active UUID, but its job condition is not pinned to a reviewed commit or first attempt. The script does not check the baseline percentage, revalidate candidate preservation immediately before promotion, or read back traffic after the command. Keep the production promotion job unused until the exact candidate workflow is reviewed and fixture-tested with its gate closed.
+
+A reviewed promotion should pin the candidate, rollback version, commit, and first attempt. Re-read the active deployment and require the rollback version at 100%. Revalidate both versions' code, runtime, visible binding targets and flags. Use the exact version deployment operation only, then check the candidate serves 100% and booking requests remain disabled. If the write or verification is ambiguous, stop and reconcile through read-only metadata instead of repeating the write.
+
+### Rollback review
+
+Proposed rollback target: `4a996889-13c9-4e63-bf73-c8a963534217`. A subsequent rollback would require separate explicit authorization. Require the exact candidate at 100% before the rollback, confirm the rollback version still matches reviewed metadata and both flags are disabled, then restore the pinned rollback version at 100% and verify the deployment and flags by read-back. An unexpected active deployment, split traffic, wrong flags, or uncertain response blocks further writes. No automatic rollback or retry is part of this review.
