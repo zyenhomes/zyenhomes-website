@@ -381,6 +381,9 @@ console.log("PASS: January 10–12 Plater booking verifies exact quote provenanc
     assert.deepEqual(outcomes.map(x=>x.status).sort(),["fulfilled","rejected"]);
     assert.deepEqual({...read.get(PLATER_JAN13_REQUEST_ID)},{...row,guesty_quote_id:next.quoteId,quote_total_cents:next.totalCents});
     assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM guesty_inquiry_sync_attempts").get().n,0);
+    f.db.prepare("UPDATE booking_requests SET guesty_sync_claim_token=NULL WHERE request_id=?").run(prior.request_id);
+    assert.equal((await store.verifyFreshPlaterJan13PreparedInquiry({guest:input.guest})).quoteId,next.quoteId);
+    await assert.rejects(()=>store.verifyPlaterJan13PreparedInquiry({guest:input.guest}),/controlled_record_mismatch/);
   }finally{
     Date.now=originalClock;
     f.db.close();

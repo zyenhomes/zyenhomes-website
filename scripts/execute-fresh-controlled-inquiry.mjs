@@ -3,7 +3,7 @@ import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {APPROVED_PLATER_JAN13_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_FRESH_PLATER_JAN13_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID,PLATER_JAN13_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {BASELINE_VERSION,TARGET} from "./nonblocking-upload-preflight.mjs";
 import {DISABLED_ACTIVE,planFreshInquiryExecution} from "./controlled-activation-release-plan.mjs";
@@ -23,7 +23,7 @@ const branch="refs/heads/fast-track/nonblocking-inquiry";
 export function authorizeFreshControlledInquiry({env,head,now=Date.now()}={}){
  const [command,sha,quoteId,checksum,start,cutoff,...extra]=(env?.APPROVAL??"").split(" ");
  const plater=command==="RUN_ONE_PLATER_CONTROLLED_INQUIRY";
- const quote=plater?APPROVED_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE;
+ const quote=plater?APPROVED_FRESH_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE;
  if((!plater&&command!=="RUN_ONE_FRESH_CONTROLLED_INQUIRY")||sha!==head||quoteId!==quote.quoteId||
     extra.length||!/^[a-f0-9]{40}$/.test(head??"")||!/^[a-f0-9]{64}$/.test(checksum??"")||
     env.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!==repository||env.GITHUB_REF!==branch||
@@ -71,7 +71,7 @@ export async function executeFreshControlledInquiry({
  report=()=>{}
 }={}){
  const {checksum,start,cutoff,plan,plater}=authorizeFreshControlledInquiry({env,head,now:clock()});
- const quote=plater?APPROVED_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE;
+ const quote=plater?APPROVED_FRESH_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE;
  const requestId=plater?PLATER_JAN13_REQUEST_ID:CONTROLLED_REQUEST_ID;
  verifyRunnerPrivacy(env);
  const phase=async(name,action)=>{

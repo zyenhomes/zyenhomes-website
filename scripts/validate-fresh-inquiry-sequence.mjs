@@ -3,21 +3,21 @@ import {freshInquiryFailureCode,waitForInquiryStart} from "./execute-fresh-contr
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
-import {APPROVED_PLATER_JAN13_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_FRESH_PLATER_JAN13_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
 import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY,PLATER_JAN13_REQUEST_ID} from "./controlled-booking-record.mjs";
 
-import {PLATER_JAN13_QUOTE_ONLY_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 import {PLATER_JAN13_TEST_BOOKING,TEST_BOOKING} from "./controlled-guesty-quote.mjs";
 const dir=process.argv[2];
 const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
 const plater=receipt.mode==="plater-inquiry-worker-oauth";
-const quote=plater?APPROVED_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE;
+const quote=plater?APPROVED_FRESH_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE;
 const bundle=readFileSync(join(dir,"bundle",receipt.entry));
 const {runFreshInquirySequence}=await import(pathToFileURL(join(dir,"source","scripts","run-fresh-inquiry-sequence.mjs")));
 const {V2_ID}=await import(pathToFileURL(join(dir,"source","scripts","v2-inquiry-identity.mjs")));
-assert.equal(V2_ID.testKey,plater?PLATER_JAN13_QUOTE_ONLY_TEST_KEY:FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
+assert.equal(V2_ID.testKey,plater?FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY:FRESH_BOOKING_QUOTE_TEST_KEY,"staged Worker must look up the linked quote's exact audit key");
 const start=Date.parse(receipt.flags.GUESTY_CONTROLLED_EXECUTION_START);
 const cutoff=receipt.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE;
 {

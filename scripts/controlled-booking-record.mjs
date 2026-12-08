@@ -299,6 +299,9 @@ export async function openControlledBookingStore({account,token,transport}={}){
     verifyPlaterJan10PreparedInquiry:input=>verifySeparatePlaterPreparedInquiry(
       input,APPROVED_PLATER_JAN10_QUOTE,PLATER_JAN10_REQUEST_ID,PLATER_JAN10_QUOTE_TEST_KEY,PLATER_JAN10_TEST_BOOKING
     ),
+    verifyFreshPlaterJan13PreparedInquiry:input=>verifySeparatePlaterPreparedInquiry(
+      input,APPROVED_FRESH_PLATER_JAN13_QUOTE,PLATER_JAN13_REQUEST_ID,FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY,PLATER_JAN13_TEST_BOOKING
+    ),
     verifyPlaterJan13PreparedInquiry:input=>verifySeparatePlaterPreparedInquiry(
       input,APPROVED_PLATER_JAN13_QUOTE,PLATER_JAN13_REQUEST_ID,PLATER_JAN13_QUOTE_ONLY_TEST_KEY,PLATER_JAN13_TEST_BOOKING
     ),

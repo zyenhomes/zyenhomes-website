@@ -4,10 +4,10 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {DatabaseSync} from "node:sqlite";
-import {APPROVED_PLATER_JAN13_QUOTE as quote,APPROVED_PLATER_JAN10_QUOTE as oldQuote} from "./controlled-booking-identity.mjs";
+import {APPROVED_FRESH_PLATER_JAN13_QUOTE as quote,APPROVED_PLATER_JAN13_QUOTE as priorQuote,APPROVED_PLATER_JAN10_QUOTE as oldQuote} from "./controlled-booking-identity.mjs";
 import {PLATER_JAN13_REQUEST_ID,PLATER_JAN10_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {PLATER_JAN13_TEST_BOOKING as booking} from "./controlled-guesty-quote.mjs";
-import {PLATER_JAN13_QUOTE_ONLY_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
 
 const dir=process.argv[2];
 const receipt=JSON.parse(readFileSync(join(dir,"build-receipt.json"),"utf8"));
@@ -57,7 +57,7 @@ function seed(sqlite){
   .run(PLATER_JAN13_REQUEST_ID,guest.email,guest.phone,booking.checkIn,booking.checkOut,booking.guests,quote.totalCents,quote.quoteId);
  sqlite.prepare(`INSERT INTO controlled_quote_attempts (test_key,run_id,commit_sha,state,quote_id,quote_expires_at,
   rate_plan_id,currency,total_cents) VALUES (?,?,?,'verified',?,?,?,?,?)`)
-  .run(PLATER_JAN13_QUOTE_ONLY_TEST_KEY,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,quote.ratePlanId,
+  .run(FRESH_PLATER_JAN13_QUOTE_ONLY_TEST_KEY,quote.sourceRun,quote.sourceCommit,quote.quoteId,quote.expiresAt,quote.ratePlanId,
    quote.currency,quote.totalCents);
 }
 function seedPriorClaim(sqlite){
@@ -139,6 +139,8 @@ try{
    const oldApproval={...approval,requestId:PLATER_JAN10_REQUEST_ID,quoteId:oldQuote.quoteId,
     quoteExpiresAt:oldQuote.expiresAt,totalCents:oldQuote.totalCents};
    assert.equal((await worker.fetch(request(ingressToken,oldApproval),env)).status,403);
+   const priorApproval={...approval,quoteId:priorQuote.quoteId,quoteExpiresAt:priorQuote.expiresAt};
+   assert.equal((await worker.fetch(request(ingressToken,priorApproval),env)).status,403);
    assert.deepEqual(calls,[]);
    const response=await worker.fetch(request(),env);
    const result=await response.json();
