@@ -1090,7 +1090,7 @@ jobs:
           JS
   verify_plater_jan13_reservation_read_only:
     # Closed pending explicit approval for one exact reservation verification.
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('VERIFY_PLATER_JAN13_RESERVATION_READ_ONLY {0} 6b182317349b18b97bf09bb0', github.sha) }}
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('VERIFY_PLATER_JAN13_RESERVATION_READ_ONLY {0} 6b182317349b18b97bf09bb0', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
