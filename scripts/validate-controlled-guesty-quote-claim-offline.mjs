@@ -4,12 +4,12 @@ import {readFileSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Worker} from "node:worker_threads";
-import {authorizeQuote,authorizeReplacementQuote,authorizePlaterJan10QuoteOnly} from "./authorize-controlled-quote.mjs";
+import {authorizeQuote,authorizeReplacementQuote,authorizePlaterJan10QuoteOnly,authorizePlaterJan13QuoteOnly} from "./authorize-controlled-quote.mjs";
 import {APPROVED_PLATER_QUOTE,APPROVED_QUOTE,CONSUMED_FRESH_QUOTE,PREVIOUS_CONSUMED_QUOTE,RUN_114_CONSUMED_QUOTE,RUN_120_CONSUMED_QUOTE,RUN_125_CONSUMED_QUOTE,RUN_130_CONSUMED_QUOTE} from "./controlled-booking-identity.mjs";
 import {CONTROLLED_REQUEST_ID} from "./controlled-booking-record.mjs";
 import {DB} from "./nonblocking-upload-preflight.mjs";
 import {TEST_BOOKING,PLATER_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {runClaimedPlaterJan10QuoteOnly,PLATER_JAN10_QUOTE_ONLY_TEST_KEY,runClaimedPlaterJan10Quote,PLATER_JAN10_QUOTE_TEST_KEY,CLAIM_FRESH_PLATER_QUOTE_SQL,FRESH_PLATER_QUOTE_TEST_KEY,runClaimedFreshPlaterQuote,PLATER_QUOTE_TEST_KEY,runClaimedPlaterQuote,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
+import {runClaimedPlaterJan13QuoteOnly,PLATER_JAN13_QUOTE_ONLY_TEST_KEY,runClaimedPlaterJan10QuoteOnly,PLATER_JAN10_QUOTE_ONLY_TEST_KEY,runClaimedPlaterJan10Quote,PLATER_JAN10_QUOTE_TEST_KEY,CLAIM_FRESH_PLATER_QUOTE_SQL,FRESH_PLATER_QUOTE_TEST_KEY,runClaimedFreshPlaterQuote,PLATER_QUOTE_TEST_KEY,runClaimedPlaterQuote,QUOTE_TEST_KEY,CLAIM_QUOTE_SQL,VERIFY_QUOTE_SQL,UNCERTAIN_QUOTE_SQL,
   CLAIM_REPLACEMENT_QUOTE_SQL,CLAIM_FRESH_QUOTE_SQL,READ_REPLACEMENT_QUOTE_GUARDS_SQL,
   REPLACEMENT_QUOTE_TEST_KEY,FRESH_QUOTE_TEST_KEY,PRIOR_REPLACEMENT_QUOTE,createIsolatedFreshQuoteStore,
   CLAIM_NEXT_QUOTE_SQL,NEXT_QUOTE_TEST_KEY,CONSUMED_INQUIRY_CLOSURE,createIsolatedNextQuoteStore,
@@ -670,7 +670,10 @@ console.log("PASS: fresh Plater quote requires the exact expired prior audit and
 }
 console.log("PASS: January 10–12 Plater quote is pinned, independent and single-use");
 
-{
+for(const [runQuote,testKey,checkIn,checkOut,authorize,command] of [
+  [runClaimedPlaterJan10QuoteOnly,PLATER_JAN10_QUOTE_ONLY_TEST_KEY,"2027-01-10","2027-01-12",authorizePlaterJan10QuoteOnly,"CREATE_ONE_PLATER_JAN10_QUOTE_ONLY"],
+  [runClaimedPlaterJan13QuoteOnly,PLATER_JAN13_QUOTE_ONLY_TEST_KEY,"2027-01-13","2027-01-15",authorizePlaterJan13QuoteOnly,"CREATE_ONE_PLATER_JAN13_QUOTE_ONLY"]
+]){
   const f=fixture();
   let requests=0;
   const transport=async(url,options)=>{
@@ -680,7 +683,7 @@ console.log("PASS: January 10–12 Plater quote is pinned, independent and singl
     assert.equal(options.method,"POST");
     const body=JSON.parse(options.body);
     assert.deepEqual([body.listingId,body.checkInDateLocalized,body.checkOutDateLocalized,body.guestsCount],
-      [PLATER_TEST_BOOKING.listingId,"2027-01-10","2027-01-12",6]);
+      [PLATER_TEST_BOOKING.listingId,checkIn,checkOut,6]);
     return {ok:true,json:async()=>({...quote(),unitTypeId:body.listingId,
       checkInDateLocalized:body.checkInDateLocalized,checkOutDateLocalized:body.checkOutDateLocalized})};
   };
@@ -695,18 +698,18 @@ console.log("PASS: January 10–12 Plater quote is pinned, independent and singl
   const priorAudit=audit.all();
   const booking=f.db.prepare("SELECT * FROM booking_requests").all();
   const approval={GITHUB_SHA:sha,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",
-    GITHUB_RUN_ATTEMPT:"1",APPROVAL:"CREATE_ONE_PLATER_JAN10_QUOTE_ONLY "+sha};
-  assert.equal(authorizePlaterJan10QuoteOnly(approval,sha),true);
-  assert.throws(()=>authorizePlaterJan10QuoteOnly({...approval,APPROVAL:"CREATE_ONE_PLATER_CONTROLLED_GUESTY_QUOTE "+sha},sha),/quote_approval_required/);
-  assert.throws(()=>authorizePlaterJan10QuoteOnly({...approval,GITHUB_RUN_ATTEMPT:"2"},sha),/quote_approval_required/);
+    GITHUB_RUN_ATTEMPT:"1",APPROVAL:command+" "+sha};
+  assert.equal(authorize(approval,sha),true);
+  assert.throws(()=>authorize({...approval,APPROVAL:"CREATE_ONE_PLATER_CONTROLLED_GUESTY_QUOTE "+sha},sha),/quote_approval_required/);
+  assert.throws(()=>authorize({...approval,GITHUB_RUN_ATTEMPT:"2"},sha),/quote_approval_required/);
   const input={...f.input,...f.options,transport};
-  const results=await Promise.allSettled([runClaimedPlaterJan10QuoteOnly(input),
-    runClaimedPlaterJan10QuoteOnly({...input,runId:"101",commitSha:otherSha})]);
+  const results=await Promise.allSettled([runQuote(input),
+    runQuote({...input,runId:"101",commitSha:otherSha})]);
   assert.deepEqual(results.map(result=>result.status).sort(),["fulfilled","rejected"]);
   assert.equal(f.counts().authCalls,1);
   assert.equal(requests,1);
   assert.deepEqual(read.get(PLATER_JAN10_QUOTE_TEST_KEY),prior);
-  assert.equal(read.get(PLATER_JAN10_QUOTE_ONLY_TEST_KEY).state,"verified");
+  assert.equal(read.get(testKey).state,"verified");
   assert.deepEqual(f.db.prepare("SELECT * FROM booking_requests").all(),booking);
   assert.deepEqual(audit.all(),priorAudit);
   f.db.close();
