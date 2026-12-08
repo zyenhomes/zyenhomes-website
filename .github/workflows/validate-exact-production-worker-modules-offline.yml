@@ -5,6 +5,8 @@ on:
       - 'scripts/inspect-exact-production-worker-modules-readonly.mjs'
       - 'scripts/validate-exact-production-worker-modules-offline.mjs'
       - 'scripts/validate-production-worker-preservation-offline.mjs'
+      - 'scripts/dry-run-production-worker-preservation.mjs'
+      - '.github/workflows/dry-run-production-worker-preservation-readonly.yml'
       - 'scripts/plan-production-worker-preservation.mjs'
       - '.github/workflows/inspect-exact-production-worker-modules-readonly.yml'
       - '.github/workflows/validate-exact-production-worker-modules-offline.yml'

@@ -4,6 +4,8 @@ import {REVIEW_VERSION} from "./inspect-exact-production-worker-modules-readonly
 import {planProductionWorkerPreservation, PRESERVATION_BINDING_TYPES as bindingTypes,
   REVIEW_COMPATIBILITY_DATE} from "./plan-production-worker-preservation.mjs";
 
+import {dryRunProductionWorkerPreservation} from "./dry-run-production-worker-preservation.mjs";
+
 const runtimeEvidence = {version: REVIEW_VERSION, compatibilityDate: REVIEW_COMPATIBILITY_DATE, explicitFlags: []};
 const rehearse = version => planProductionWorkerPreservation(version, runtimeEvidence);
 
@@ -53,3 +55,53 @@ for (const [input, error] of [
   assert.throws(() => rehearse({...fixture, ...input}), error);
 }
 console.log("PASS: fixture-only Worker module and pinned secret inheritance rehearsal");
+
+async function dryRunFixture(change=()=>{}) {
+ const account="a".repeat(32), token="fixture-token";
+ const root="https://api.cloudflare.com/client/v4/accounts/"+account+"/workers";
+ const script="/scripts/zyenhomes-booking-api";
+ const suffix="/versions/"+REVIEW_VERSION;
+ const deployment={id:"fixture-deployment",created_on:"2026-12-08T12:00:00Z",
+  versions:[{version_id:REVIEW_VERSION,percentage:100}]};
+ const responses=[
+  [script+"/deployments",{deployments:[structuredClone(deployment)]}],
+  [script+suffix,{id:REVIEW_VERSION,resources:{script_runtime:{compatibility_date:REVIEW_COMPATIBILITY_DATE}}}],
+  ["/workers/zyenhomes-booking-api"+suffix+"?include=modules",{...fixture,bindings:fixture.bindings.map(binding=>{
+   if(binding.name==="BOOKING_DB")return {...Object.fromEntries([["name",binding.name],["type",binding.type]]),id:"fixture-db"};
+   if(binding.name==="GUESTY_TOKEN_KV")return {name:binding.name,type:binding.type,namespace_id:"fixture-kv"};
+   if(binding.name==="BOOKING_RATE_LIMITER")return {name:binding.name,type:binding.type,namespace_id:1001,simple:{limit:10,period:60}};
+   return binding;
+  })}],
+  [script+"/deployments",{deployments:[structuredClone(deployment)]}]
+ ];
+ change(responses);
+ let calls=0;
+ const run=()=>dryRunProductionWorkerPreservation({account,token,transport:async(url,options)=>{
+  const [path,result]=responses[calls++];
+  assert.equal(url,root+path);
+  assert.equal(options.method,"GET");
+  assert.equal(options.redirect,"error");
+  assert.equal(options.body,undefined);
+  return {ok:true,json:async()=>({success:true,result})};
+ }});
+ return {run,count:()=>calls};
+}
+
+const confirmed=await dryRunFixture();
+assert.deepEqual(await confirmed.run(),{activeVersionVerified:true,moduleBytesPreserved:true,
+ runtimeSettingsPreserved:true,bindingReferencesPinned:true,webhookFlagOnly:true});
+assert.equal(confirmed.count(),4);
+for(const [change,error,calls] of [
+ [r=>{r[0][1].deployments[0].versions[0].percentage=50},/traffic changed/,1],
+ [r=>{r[1][1].id="latest"},/runtime version changed/,2],
+ [r=>{r[1][1].resources.script_runtime.compatibility_flags=["nodejs_compat"]},/flags mismatch/,3],
+ [r=>{r[2][1].id="latest"},/module version changed/,3],
+ [r=>{r[2][1].bindings=r[2][1].bindings.filter(b=>b.name!=="GUESTY_WEBHOOK_SECRET")},/inputs incomplete/,3],
+ [r=>{r[2][1].bindings=r[2][1].bindings.map(b=>b.name==="GUESTY_WEBHOOKS_ENABLED"?{...b,text:"true"}:b)},/baseline flag/,3],
+ [r=>{r[3][1].deployments[0].id="fixture-new-deployment"},/changed during dry run/,4]
+]){
+ const blocked=await dryRunFixture(change);
+ await assert.rejects(blocked.run(),error);
+ assert.equal(blocked.count(),calls);
+}
+console.log("PASS: GET-only preservation plan, sanitized output, and fail-closed baseline checks");
