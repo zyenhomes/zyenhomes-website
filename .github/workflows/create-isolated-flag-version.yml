@@ -987,7 +987,7 @@ jobs:
 
   prepare_plater_booking:
     # Closed pending explicit authorization for a separate fresh 109 Plater booking insert.
-    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PREPARE_ONE_PLATER_CONTROLLED_BOOKING {0} 6b16040379a3f3c72b9e05f2', github.sha) }}
+    if: ${{ false && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/fast-track/nonblocking-inquiry' && github.run_attempt == '1' && inputs.confirmation == format('PREPARE_ONE_PLATER_JAN13_BOOKING {0} 6b175a5daa36d7f37fd17c37', github.sha) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: guesty-webhook-activation
@@ -1023,16 +1023,16 @@ jobs:
           set -euo pipefail
           node --input-type=module <<'JS'
           import {openControlledBookingStore} from "./scripts/controlled-booking-record.mjs";
-          import {APPROVED_PLATER_JAN10_QUOTE} from "./scripts/controlled-booking-identity.mjs";
+          import {APPROVED_PLATER_JAN13_QUOTE} from "./scripts/controlled-booking-identity.mjs";
           const head=process.env.GITHUB_SHA;
           if(!/^[a-f0-9]{40}$/.test(head??"")||process.env.GITHUB_EVENT_NAME!=="workflow_dispatch"||
              process.env.GITHUB_REF!=="refs/heads/fast-track/nonblocking-inquiry"||process.env.GITHUB_RUN_ATTEMPT!=="1"||
-             process.env.APPROVAL!=="PREPARE_ONE_PLATER_CONTROLLED_BOOKING "+head+" "+APPROVED_PLATER_JAN10_QUOTE.quoteId)
+             process.env.APPROVAL!=="PREPARE_ONE_PLATER_JAN13_BOOKING "+head+" "+APPROVED_PLATER_JAN13_QUOTE.quoteId)
             throw Error("plater_booking_approval_required");
           const store=await openControlledBookingStore({
             account:process.env.CLOUDFLARE_ACCOUNT_ID,token:process.env.CLOUDFLARE_API_TOKEN,transport:fetch
           });
-          const record=await store.preparePlaterJan10Record({approvedQuoteId:APPROVED_PLATER_JAN10_QUOTE.quoteId,
+          const record=await store.preparePlaterJan13Record({approvedQuoteId:APPROVED_PLATER_JAN13_QUOTE.quoteId,
             guest:{email:process.env.CONTROLLED_TEST_EMAIL,phone:process.env.CONTROLLED_TEST_PHONE}});
           console.log("PASS: isolated pending booking record verified");
           console.log(JSON.stringify(record));

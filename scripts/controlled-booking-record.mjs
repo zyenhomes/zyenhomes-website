@@ -1,8 +1,8 @@
 // Isolated-only booking record preparation. No implicit network or CLI.
 import {DB} from "./nonblocking-upload-preflight.mjs";
-import {TEST_BOOKING,PLATER_TEST_BOOKING,PLATER_JAN10_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {PLATER_JAN10_QUOTE_TEST_KEY,FRESH_PLATER_QUOTE_TEST_KEY,PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
-import {APPROVED_PLATER_JAN10_QUOTE,APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
+import {TEST_BOOKING,PLATER_TEST_BOOKING,PLATER_JAN10_TEST_BOOKING,PLATER_JAN13_TEST_BOOKING} from "./controlled-guesty-quote.mjs";
+import {PLATER_JAN13_QUOTE_ONLY_TEST_KEY,PLATER_JAN10_QUOTE_TEST_KEY,FRESH_PLATER_QUOTE_TEST_KEY,PLATER_QUOTE_TEST_KEY,POST_RUN_130_QUOTE_TEST_KEY,QUOTE_TEST_KEY} from "./controlled-guesty-quote-claim.mjs";
+import {APPROVED_PLATER_JAN13_QUOTE,APPROVED_PLATER_JAN10_QUOTE,APPROVED_FRESH_PLATER_QUOTE,APPROVED_PLATER_QUOTE,RUN_130_CONSUMED_QUOTE,VERIFIED_FRESH_QUOTE,assertApprovedAudit} from "./controlled-booking-identity.mjs";
 import {buildGuestyInquiryRequest} from "./build-guesty-inquiry-request-offline.mjs";
 
 export const FRESH_BOOKING_QUOTE_TEST_KEY=POST_RUN_130_QUOTE_TEST_KEY;
@@ -11,6 +11,7 @@ export const CONTROLLED_REQUEST_ID="controlled-149-20270118-20270120-v1";
 export const PROPERTY_ID="149-tyrolean";
 export const PLATER_REQUEST_ID="controlled-109-20270118-20270120-v1";
 export const FRESH_PLATER_REQUEST_ID="controlled-109-20270118-20270120-v2";
+export const PLATER_JAN13_REQUEST_ID="controlled-109-20270113-20270115-v1";
 export const PLATER_JAN10_REQUEST_ID="controlled-109-20270110-20270112-v1";
 export const LINK_FRESH_QUOTE_SQL=`
 UPDATE booking_requests
@@ -168,7 +169,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
     const a=validateAudit(qr.results[0],now,testKey);
     if(a.quote_id!==approvedQuoteId)throw Error("approved_quote_mismatch");
     if(expected!==undefined)assertApprovedAudit(a,expected,now);
-    const freshPlater=testKey===FRESH_PLATER_QUOTE_TEST_KEY||testKey===PLATER_JAN10_QUOTE_TEST_KEY;
+    const freshPlater=testKey===FRESH_PLATER_QUOTE_TEST_KEY||testKey===PLATER_JAN10_QUOTE_TEST_KEY||testKey===PLATER_JAN13_QUOTE_ONLY_TEST_KEY;
     const pinQuoteSource=freshPlater||testKey===PLATER_QUOTE_TEST_KEY;
     const args=[requestId,propertyId,g.name,g.email,g.phone,
       booking.checkIn,booking.checkOut,String(booking.guests),
@@ -332,6 +333,7 @@ export async function openControlledBookingStore({account,token,transport}={}){
     },
     prepareRecord:input=>prepareRecord(input),
     prepareFreshPlaterRecord:input=>prepareSeparatePlaterRecord(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID,PLATER_TEST_BOOKING,FRESH_PLATER_QUOTE_TEST_KEY),
+    preparePlaterJan13Record:input=>prepareSeparatePlaterRecord(input,APPROVED_PLATER_JAN13_QUOTE,PLATER_JAN13_REQUEST_ID,PLATER_JAN13_TEST_BOOKING,PLATER_JAN13_QUOTE_ONLY_TEST_KEY),
     preparePlaterJan10Record:input=>prepareSeparatePlaterRecord(input,APPROVED_PLATER_JAN10_QUOTE,PLATER_JAN10_REQUEST_ID,PLATER_JAN10_TEST_BOOKING,PLATER_JAN10_QUOTE_TEST_KEY),
     preparePlaterRecord:({approvedQuoteId,guest}={})=>{
       if(approvedQuoteId!==APPROVED_PLATER_QUOTE.quoteId)throw Error("approved_quote_mismatch");
