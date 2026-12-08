@@ -4,6 +4,7 @@ on:
     paths:
       - 'scripts/inspect-exact-production-worker-modules-readonly.mjs'
       - 'scripts/validate-exact-production-worker-modules-offline.mjs'
+      - 'scripts/validate-production-worker-preservation-offline.mjs'
       - '.github/workflows/inspect-exact-production-worker-modules-readonly.yml'
       - '.github/workflows/validate-exact-production-worker-modules-offline.yml'
 permissions:
@@ -20,3 +21,5 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/validate-exact-production-worker-modules-offline.mjs
+
+      - run: node scripts/validate-production-worker-preservation-offline.mjs
