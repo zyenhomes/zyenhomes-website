@@ -6,6 +6,11 @@ on:
         description: Exact reviewed main commit SHA
         required: true
         type: string
+      preservation_preflight:
+        description: Report only Worker preservation input completeness
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -26,4 +31,10 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: node scripts/inspect-exact-production-worker-modules-readonly.mjs
+          PRESERVATION_PREFLIGHT: ${{ inputs.preservation_preflight }}
+        run: |
+          if [[ "$PRESERVATION_PREFLIGHT" == "true" ]]; then
+            node scripts/inspect-exact-production-worker-modules-readonly.mjs --preservation-preflight
+          else
+            node scripts/inspect-exact-production-worker-modules-readonly.mjs
+          fi
