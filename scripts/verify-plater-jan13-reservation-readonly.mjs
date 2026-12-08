@@ -9,6 +9,12 @@ import {retrieveV3Reservation} from "../cloudflare/guesty-nonblocking-runtime-ca
 export const RESERVATION_ID="6b182317349b18b97bf09bb0";
 export const VERIFY_COMMAND="VERIFY_PLATER_JAN13_RESERVATION_READ_ONLY";
 
+function quoteEvidence(quoteId) {
+  if (quoteId == null || quoteId === "") return "missing";
+  if (typeof quoteId !== "string" || !/^[a-f0-9]{24}$/i.test(quoteId)) return "invalid";
+  return quoteId === APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId ? "match" : "mismatch";
+}
+
 export async function verifyPlaterReservation({env,head,transport}={}){
   if(typeof transport!=="function"||!/^[a-f0-9]{40}$/.test(head??"")||
      env?.GITHUB_SHA!==head||env.GITHUB_REPOSITORY!=="zyenhomes/zyenhomes-website"||
@@ -30,11 +36,13 @@ export async function verifyPlaterReservation({env,head,transport}={}){
     }
   });
   const stay=Array.isArray(reservation.stay)&&reservation.stay.length===1?reservation.stay[0]:null;
+  const quoteLink = quoteEvidence(reservation.quoteId);
   return Object.freeze({
     reservationId:RESERVATION_ID,
     inquiry:reservation.status==="inquiry",
     accountMatches:reservation.accountId===booking.accountId,
-    quoteMatches:reservation.quoteId===APPROVED_FRESH_PLATER_JAN13_QUOTE.quoteId,
+    quoteMatches:quoteLink==="match",
+    quoteLink,
     listingMatches:stay?.unitTypeId===booking.listingId,
     datesMatch:stay?.checkInDateLocalized===booking.checkIn&&stay?.checkOutDateLocalized===booking.checkOut,
     guestCountMatches:stay?.guestsCount===booking.guests
