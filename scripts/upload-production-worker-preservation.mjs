@@ -5,12 +5,51 @@ import {activeDeployment, prepareProductionPreservation, productionPreservationR
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 
+function assertComparableBindings(version) {
+  const comparableTypes=new Set(["plain_text","json","secret_text","d1","kv_namespace","ratelimit"]);
+  assert.ok(version.bindings.every(binding=>comparableTypes.has(binding.type)),"unsupported binding metadata");
+}
+
 function resourceTarget({type, id, database_id, namespace_id, simple, limit, period}) {
   if(type==="d1")return database_id??id;
   if(type==="kv_namespace")return namespace_id??id;
   if(type==="ratelimit")return [
     String(namespace_id??id), Number(simple?.limit??limit), Number(simple?.period??period)
   ];
+}
+
+export async function verifyPreservationCandidate({read,script,versionPath,candidateId,version,plan}) {
+  assertComparableBindings(version);
+  const runtime=await read(script+"/versions/"+candidateId);
+  assert.equal(runtime.id,candidateId);
+  const evidence=compatibilityFlagsReport(runtime);
+  assert.ok(evidence.verified);
+  assert.equal(evidence.compatibilityDate,plan.compatibility_date);
+  assert.deepEqual(evidence.explicitFlags,plan.compatibility_flags);
+
+  const candidate=await read(versionPath+"/"+candidateId+"?include=modules");
+  assert.equal(candidate.id,candidateId);
+  assert.ok(preservationPreflight({...candidate,compatibility_flags:evidence.explicitFlags}).complete);
+  assert.equal(candidate.main_module,plan.main_module);
+  assert.equal(candidate.compatibility_date,plan.compatibility_date);
+  if(Object.hasOwn(candidate,"compatibility_flags"))
+    assert.deepEqual(candidate.compatibility_flags,plan.compatibility_flags);
+  const moduleOrder=(a,b)=>a.name.localeCompare(b.name);
+  assert.deepEqual(candidate.modules.map(({name,content_type,content_base64})=>
+    ({name,content_type,content_base64})).sort(moduleOrder),[...plan.modules].sort(moduleOrder));
+
+  const baseline=new Map(version.bindings.map(binding=>[binding.name,binding]));
+  assert.equal(candidate.bindings.length,baseline.size);
+  for(const binding of candidate.bindings){
+    const original=baseline.get(binding.name);
+    assert.equal(binding.type,original?.type);
+    if(binding.type==="plain_text"||binding.type==="json"){
+      if(binding.name==="GUESTY_WEBHOOKS_ENABLED")assert.equal(binding.text,"true");
+      else if(binding.type==="plain_text")assert.equal(binding.text,original.text);
+      else assert.deepEqual(binding.json,original.json);
+    }
+    assert.deepEqual(resourceTarget(binding),resourceTarget(original));
+  }
 }
 
 export async function uploadProductionPreservation({account,token,transport,approval,sha}) {
@@ -20,8 +59,7 @@ export async function uploadProductionPreservation({account,token,transport,appr
   const options={account,token,transport};
   const {read,base,script}=productionPreservationReader(options);
   const {deployed,version,plan}=await prepareProductionPreservation(options);
-  const comparableTypes=new Set(["plain_text","json","secret_text","d1","kv_namespace","ratelimit"]);
-  assert.ok(version.bindings.every(binding=>comparableTypes.has(binding.type)),"unsupported binding metadata");
+  assertComparableBindings(version);
   const deployments=script+"/deployments";
   assert.equal(activeDeployment(await read(deployments)),deployed,"active deployment changed before upload");
 
@@ -40,36 +78,7 @@ export async function uploadProductionPreservation({account,token,transport,appr
   }
 
   try {
-    const runtime=await read(script+"/versions/"+candidateId);
-    assert.equal(runtime.id,candidateId);
-    const evidence=compatibilityFlagsReport(runtime);
-    assert.ok(evidence.verified);
-    assert.equal(evidence.compatibilityDate,plan.compatibility_date);
-    assert.deepEqual(evidence.explicitFlags,plan.compatibility_flags);
-
-    const candidate=await read(versionPath+"/"+candidateId+"?include=modules");
-    assert.equal(candidate.id,candidateId);
-    assert.ok(preservationPreflight({...candidate,compatibility_flags:evidence.explicitFlags}).complete);
-    assert.equal(candidate.main_module,plan.main_module);
-    assert.equal(candidate.compatibility_date,plan.compatibility_date);
-    if(Object.hasOwn(candidate,"compatibility_flags"))
-      assert.deepEqual(candidate.compatibility_flags,plan.compatibility_flags);
-    const moduleOrder=(a,b)=>a.name.localeCompare(b.name);
-    assert.deepEqual(candidate.modules.map(({name,content_type,content_base64})=>
-      ({name,content_type,content_base64})).sort(moduleOrder),[...plan.modules].sort(moduleOrder));
-
-    const baseline=new Map(version.bindings.map(binding=>[binding.name,binding]));
-    assert.equal(candidate.bindings.length,baseline.size);
-    for(const binding of candidate.bindings){
-      const original=baseline.get(binding.name);
-      assert.equal(binding.type,original?.type);
-      if(binding.type==="plain_text"||binding.type==="json"){
-        if(binding.name==="GUESTY_WEBHOOKS_ENABLED")assert.equal(binding.text,"true");
-        else if(binding.type==="plain_text")assert.equal(binding.text,original.text);
-        else assert.deepEqual(binding.json,original.json);
-      }
-      assert.deepEqual(resourceTarget(binding),resourceTarget(original));
-    }
+    await verifyPreservationCandidate({read,script,versionPath,candidateId,version,plan});
     assert.equal(activeDeployment(await read(deployments)),deployed);
     return {candidateId,activeTrafficUnchanged:true,moduleBytesMatch:true,runtimeSettingsMatch:true,
       visibleBindingsMatch:true,webhookFlagOnly:true,secretValuesCompared:false};

@@ -7,6 +7,8 @@ on:
       - 'scripts/validate-production-worker-preservation-offline.mjs'
       - 'scripts/dry-run-production-worker-preservation.mjs'
       - 'scripts/upload-production-worker-preservation.mjs'
+      - 'scripts/transition-production-worker-preservation.mjs'
+      - '.github/workflows/transition-production-worker-preservation.yml'
       - '.github/workflows/upload-production-worker-preservation.yml'
       - '.github/workflows/dry-run-production-worker-preservation-readonly.yml'
       - 'scripts/plan-production-worker-preservation.mjs'
