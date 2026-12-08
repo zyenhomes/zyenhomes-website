@@ -1,6 +1,6 @@
 import {V2_ID} from "../scripts/v2-inquiry-identity.mjs";
-import {PLATER_JAN10_TEST_BOOKING} from "../scripts/controlled-guesty-quote.mjs";
-import {PLATER_JAN10_REQUEST_ID} from "../scripts/controlled-booking-record.mjs";
+import {PLATER_JAN13_TEST_BOOKING} from "../scripts/controlled-guesty-quote.mjs";
+import {PLATER_JAN13_REQUEST_ID} from "../scripts/controlled-booking-record.mjs";
 import {validateHandoff,HANDOFF_MODE,resolveV2AuthMode} from "./guesty-v2-ephemeral-auth.js";
 import {requestGuestyOpenApiToken} from "./guesty-open-api-auth.js";
 import {authFailure,boundedSignal,retrieveControlledQuote} from "./guesty-controlled-quote-read.js";
@@ -22,7 +22,7 @@ export function createIsolatedRuntime(env,transport,{handoff=null}={}){
  if(!result.ok)throw Error(authFailure(result));
  return result.accessToken;
  }
- async function readQuote(id,expected){return retrieveControlledQuote({id,account:env.GUESTY_EXPECTED_ACCOUNT_ID,getToken,transport,expected,booking:V2_ID.requestId===PLATER_JAN10_REQUEST_ID&&id===V2_ID.quoteId?PLATER_JAN10_TEST_BOOKING:undefined});}
+ async function readQuote(id,expected){return retrieveControlledQuote({id,account:env.GUESTY_EXPECTED_ACCOUNT_ID,getToken,transport,expected,booking:V2_ID.requestId===PLATER_JAN13_REQUEST_ID&&id===V2_ID.quoteId?PLATER_JAN13_TEST_BOOKING:undefined});}
  async function readReservation(id){
   return retrieveV3Reservation({id,getToken,transport});
 }

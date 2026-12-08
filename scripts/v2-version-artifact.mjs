@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {DB,TARGET,FLAGS} from "./nonblocking-upload-preflight.mjs";
 import {SECRET_SOURCE,verifySecretSource} from "./controlled-activation-artifact.mjs";
 import {DISABLED_ACTIVE} from "./controlled-activation-release-plan.mjs";
-import {APPROVED_PLATER_JAN10_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_PLATER_JAN13_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {V2_ID} from "./v2-inquiry-identity.mjs";
 export const REG_ENTRY="guesty-v2-registration-worker.js";
 export const INQUIRY_ENTRY="guesty-nonblocking-isolated-worker-candidate.js";
@@ -12,7 +12,7 @@ export function planV2Version(input){
  return planVersion(input,V2_ID,false);
 }
 export function planFreshInquiryVersion(input){
- return planVersion(input,input?.flags?.GUESTY_CONTROLLED_V2_QUOTE_ID===APPROVED_PLATER_JAN10_QUOTE.quoteId?APPROVED_PLATER_JAN10_QUOTE:VERIFIED_FRESH_QUOTE,true);
+ return planVersion(input,input?.flags?.GUESTY_CONTROLLED_V2_QUOTE_ID===APPROVED_PLATER_JAN13_QUOTE.quoteId?APPROVED_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE,true);
 }
 function planVersion({account,bundle,checksum,entry,flags,secretSource,sourceCommit,now=Date.now()},quote,fresh){
  if(!/^[a-f0-9]{32}$/.test(account??"")||!Buffer.isBuffer(bundle)||!bundle.length||sha(bundle)!==checksum||![REG_ENTRY,INQUIRY_ENTRY].includes(entry)||!/^[a-f0-9]{40}$/.test(sourceCommit??"")||!Number.isFinite(now)||(fresh?!(now+360000<Date.parse(flags?.GUESTY_CONTROLLED_EXECUTION_DEADLINE)):!(now<Date.parse(flags?.GUESTY_CONTROLLED_EXECUTION_START)))||!Number.isFinite(Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START))||!(Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)>Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START))||Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)-Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_START)>900000||Date.parse(flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE)>Date.parse(quote.expiresAt)||flags.GUESTY_CONTROLLED_V2_QUOTE_ID!==quote.quoteId||flags.GUESTY_CONTROLLED_V2_RATE_PLAN_ID!==quote.ratePlanId)throw Error("v2_artifact_invalid");

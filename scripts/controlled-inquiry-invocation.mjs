@@ -4,8 +4,8 @@ import {V2_ID} from "./v2-inquiry-identity.mjs";
 import {QUOTE_FAILURES} from "../cloudflare/guesty-controlled-quote-read.js";
 import {DB,TARGET} from "./nonblocking-upload-preflight.mjs";
 import {EXISTING_CANDIDATE} from "./verify-nonblocking-uploaded-version.mjs";
-import {PLATER_JAN10_TEST_BOOKING,TEST_BOOKING} from "./controlled-guesty-quote.mjs";
-import {CONTROLLED_REQUEST_ID,PLATER_JAN10_REQUEST_ID,PROPERTY_ID} from "./controlled-booking-record.mjs";
+import {PLATER_JAN13_TEST_BOOKING,TEST_BOOKING} from "./controlled-guesty-quote.mjs";
+import {CONTROLLED_REQUEST_ID,PLATER_JAN13_REQUEST_ID,PROPERTY_ID} from "./controlled-booking-record.mjs";
 import {DISABLED_FLAGS,assertControlledApproval,assertControlledCutoff} from "../cloudflare/guesty-nonblocking-controlled-guard.js";
 export const RECOVERY_VERSION="2bf8a5a4-256f-4a90-bfb7-ca287200f4ff";
 export const ISOLATED_INQUIRY_URL="https://zyenhomes-guesty-auth-test-isolated2.brendan-nguyen-90f.workers.dev/internal/inquiry-test";
@@ -66,9 +66,9 @@ export function buildControlledApproval({record,expectedQuoteId,expectedRatePlan
    throw Error("controlled_approval_identity_mismatch");
  const expires=Math.min(now+300000,Date.parse(record.expiresAt),Date.parse(deadline));
  if(!(expires>now+120000))throw Error("controlled_approval_window_too_short");
- const booking=requestId===PLATER_JAN10_REQUEST_ID?PLATER_JAN10_TEST_BOOKING:TEST_BOOKING;
+ const booking=requestId===PLATER_JAN13_REQUEST_ID?PLATER_JAN13_TEST_BOOKING:TEST_BOOKING;
  const a={approved:true,requestId,attemptId:"attempt-"+runId,claimToken:"claim-"+runId,
-   propertyId:requestId===PLATER_JAN10_REQUEST_ID?"109-plater":PROPERTY_ID,checkIn:booking.checkIn,checkOut:booking.checkOut,guests:booking.guests,
+   propertyId:requestId===PLATER_JAN13_REQUEST_ID?"109-plater":PROPERTY_ID,checkIn:booking.checkIn,checkOut:booking.checkOut,guests:booking.guests,
    accountId:booking.accountId,listingId:booking.listingId,quoteId:record.quoteId,
    quoteExpiresAt:record.expiresAt,ratePlanId:record.ratePlanId,currency:"CAD",totalCents:record.totalCents,
    guestEmail:guest?.email,guestPhone:guest?.phone,issuedAt:new Date(now).toISOString(),expiresAt:new Date(expires).toISOString()};

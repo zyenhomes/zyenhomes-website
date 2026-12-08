@@ -258,15 +258,8 @@ export async function openControlledBookingStore({account,token,transport}={}){
         throw Error("plater_inquiry_audit_not_empty_do_not_retry");
       return Object.freeze({...record,syncStatus:"pending",attemptCount:0,auditRows:0});
   }
-  return Object.freeze({
-    preflight,
-    readPreparedRecord,
-    readFreshPreparedRecord({guest,expected=VERIFIED_FRESH_QUOTE,now=Date.now()}={}){
-      return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},FRESH_BOOKING_QUOTE_TEST_KEY);
-    },
-    verifyPlaterPreparedInquiry:input=>verifyPlaterPreparedInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID,PLATER_QUOTE_TEST_KEY),
-    async verifyPlaterJan10PreparedInquiry(input){
-      const record=await verifyPlaterPreparedInquiry(input,APPROVED_PLATER_JAN10_QUOTE,PLATER_JAN10_REQUEST_ID,PLATER_JAN10_QUOTE_TEST_KEY,PLATER_JAN10_TEST_BOOKING);
+  async function verifySeparatePlaterPreparedInquiry(input,quote,requestId,testKey,booking){
+      const record=await verifyPlaterPreparedInquiry(input,quote,requestId,testKey,booking);
       const check=await query(`
         SELECT EXISTS(
           SELECT 1 FROM booking_requests AS prior
@@ -276,11 +269,24 @@ export async function openControlledBookingStore({account,token,transport}={}){
                AND lower(trim(prior.guest_email))=lower(trim(next.guest_email))))
         ) AS blocked
         FROM booking_requests AS next WHERE next.request_id=? AND next.guesty_quote_id=?
-      `.trim(),[PLATER_JAN10_REQUEST_ID,APPROVED_PLATER_JAN10_QUOTE.quoteId]);
+      `.trim(),[requestId,quote.quoteId]);
       if(check.results.length!==1||check.results[0].blocked!==0)
         throw Error("fresh_inquiry_duplicate_claim_blocked");
       return record;
+  }
+  return Object.freeze({
+    preflight,
+    readPreparedRecord,
+    readFreshPreparedRecord({guest,expected=VERIFIED_FRESH_QUOTE,now=Date.now()}={}){
+      return readPreparedRecord({approvedQuoteId:expected.quoteId,guest,expectedAudit:expected,now},FRESH_BOOKING_QUOTE_TEST_KEY);
     },
+    verifyPlaterPreparedInquiry:input=>verifyPlaterPreparedInquiry(input,APPROVED_PLATER_QUOTE,PLATER_REQUEST_ID,PLATER_QUOTE_TEST_KEY),
+    verifyPlaterJan10PreparedInquiry:input=>verifySeparatePlaterPreparedInquiry(
+      input,APPROVED_PLATER_JAN10_QUOTE,PLATER_JAN10_REQUEST_ID,PLATER_JAN10_QUOTE_TEST_KEY,PLATER_JAN10_TEST_BOOKING
+    ),
+    verifyPlaterJan13PreparedInquiry:input=>verifySeparatePlaterPreparedInquiry(
+      input,APPROVED_PLATER_JAN13_QUOTE,PLATER_JAN13_REQUEST_ID,PLATER_JAN13_QUOTE_ONLY_TEST_KEY,PLATER_JAN13_TEST_BOOKING
+    ),
     async verifyFreshPlaterPreparedInquiry(input){
       const record=await verifyPlaterPreparedInquiry(input,APPROVED_FRESH_PLATER_QUOTE,FRESH_PLATER_REQUEST_ID,FRESH_PLATER_QUOTE_TEST_KEY);
       if((await inspectPlaterClaimGuard()).blockedByOriginalClaim)

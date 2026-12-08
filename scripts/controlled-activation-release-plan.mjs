@@ -1,5 +1,5 @@
 // Offline release plan only. Does not write files, start processes or contact services.
-import {APPROVED_PLATER_JAN10_QUOTE,APPROVED_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
+import {APPROVED_PLATER_JAN13_QUOTE,APPROVED_QUOTE,VERIFIED_FRESH_QUOTE} from "./controlled-booking-identity.mjs";
 import {TARGET,DB,FLAGS,ACCOUNT_ID,BASELINE_VERSION} from "./nonblocking-upload-preflight.mjs";
 export const DISABLED_ACTIVE="673b1e7d-f603-4c4f-9564-c9901cc03717";
 export const GATE_CHANGES=Object.freeze([
@@ -18,7 +18,7 @@ export function planFreshRestrictedRelease(input){
 }
 
 export function planFreshInquiryExecution(input){
- return planRelease(input,input?.quoteId===APPROVED_PLATER_JAN10_QUOTE.quoteId?APPROVED_PLATER_JAN10_QUOTE:VERIFIED_FRESH_QUOTE,480000,true);
+ return planRelease(input,input?.quoteId===APPROVED_PLATER_JAN13_QUOTE.quoteId?APPROVED_PLATER_JAN13_QUOTE:VERIFIED_FRESH_QUOTE,480000,true);
 }
 
 function planRelease({start,cutoff,now=Date.now(),quoteId,ratePlanId,totalCents,sourceCommit,activeVersion,recoveryVersion,attemptCount}={},quote,minWindowMs,allowOpen=false){
