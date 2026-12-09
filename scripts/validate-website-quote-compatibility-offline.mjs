@@ -30,6 +30,16 @@ for(const [scenario,expected,calls] of [
  ["quote-blocked",{verified:false,reason:"booking_engine_quote_unverified"},3],
  ["missing-evidence",{verified:false,reason:"booking_engine_quote_provenance_incomplete"},3],
  ["equivalent-expiry",{verified:true},4],
+ ["status-omitted",{verified:true},4],
+ ["status-omitted-wrong-expiry",{verified:false,reason:"quote_identity_unverified",identityFailures:[
+  {field:"expiry",issue:"mismatch"}]},4],
+ ["status-omitted-wrong-amount",{verified:false,reason:"quote_amount_unverified"},4],
+ ["status-omitted-blocked-plan",{verified:false,reason:"quote_rate_plan_unverified"},4],
+ ["status-omitted-non-200",{verified:false,reason:"quote_identity_unverified",identityFailures:[
+  {field:"status",issue:"missing"}]},4],
+ ["status-expired",{verified:false,reason:"quote_identity_unverified",identityFailures:[
+  {field:"status",issue:"mismatch"}]},4],
+ ["expired-http",{verified:false,reason:"quote_read_410"},4],
  ["mismatch",{verified:false,reason:"quote_identity_unverified",identityFailures:[
   {field:"guest_count",issue:"mismatch"}]},4],
  ["multiple-identity-failures",{verified:false,reason:"quote_identity_unverified",identityFailures:[
@@ -67,6 +77,18 @@ for(const [scenario,expected,calls] of [
    }
    assert.equal(opt.headers.Authorization,"Bearer open-token");
    assert.equal(opt.body,undefined);
+   if(scenario==="expired-http")return new Response(null,{status:410});
+   if(scenario==="status-expired")return Response.json({...evidence,status:"expired"});
+   const {status,...withoutStatus}=evidence;
+   if(scenario==="status-omitted")return Response.json(withoutStatus);
+   if(scenario==="status-omitted-non-200")return Response.json(withoutStatus,{status:201});
+   if(scenario==="status-omitted-wrong-expiry")
+    return Response.json({...withoutStatus,expiresAt:"2026-12-08T14:59:59Z"});
+   if(scenario==="status-omitted-blocked-plan")
+    return Response.json({...withoutStatus,rates:{ratePlans:[{...rates.ratePlans[0],notApplicable:{closed:true}}]}});
+   if(scenario==="status-omitted-wrong-amount")
+    return Response.json({...withoutStatus,rates:{ratePlans:[{ratePlan:{
+     id:"default-rateplan-id",money:{hostPayout:101,currency:"CAD"}}}]}});
    if(scenario==="equivalent-expiry")
     return Response.json({...evidence,expiresAt:"2026-12-08T11:00:00.000-05:00"});
    if(scenario==="mismatch")return Response.json({...evidence,guestsCount:7});
