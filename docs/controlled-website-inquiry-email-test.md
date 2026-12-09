@@ -36,3 +36,26 @@ The fresh status-only bundle now exports the isolated intake and read-only recov
 For `2a1f099c`, GitHub CI passed the controlled website inquiry and email workflow and the four previously failing workflows (Booking Bridge transport, activation gates, readiness audit, and idempotency migration).
 
 The isolated HTTP harness takes trusted booking, quote, evidence, and D1 adapters. The deployed Worker entry remains status-only. Before asking to run this live, review an exact isolated target and configure its verified bindings and independent evidence readers. The proposed sender requires a separate read-only check in the Zyen Homes Resend team's Domains view. Confirm sending verification for `zyenhomes.com` and report whether `notifications@zyenhomes.com` is eligible. Stop if the domain is absent or pending. DNS edits, domain claiming, creating keys, and any test email require separate authorization.
+
+## Proposed one-submission release scope
+
+| Item | Pinned value or prerequisite |
+| --- | --- |
+| Property and stay | 109 Plater Street, January 13–15, 2027, six guests, configured Zyen Test contact |
+| Dedicated Worker | `zyenhomes-website-intake-test` (proposed and unprovisioned) |
+| Intended authenticated route | `POST https://zyenhomes-website-intake-test.brendan-nguyen-90f.workers.dev/internal/controlled-website-intake` |
+| One-time request ID | `controlled-109-20270113-20270115-website-v1` |
+| Correlation marker | `ZYEN-PLATER-WEBSITE-20270113-V1` |
+| Reviewed artifact | `isolated-plater-website-delivery.mjs`, 10,664 bytes, SHA-256 `4d09ae4d358ae9093534cf8124d9939721e6a20c721409e1764a005342253e38` |
+| Proposed isolated D1 binding | `WEBSITE_TEST_DB` to a dedicated, unprovisioned database `zyenhomes-website-intake-test`; record its database UUID and migration state before any live approval |
+| Proposed secret bindings | `WEBSITE_INTAKE_TOKEN` for the private route, approved Guesty Open API authentication for the test account, and `RESEND_API_KEY` scoped to `zyenhomes.com` for sending only. Secret bindings are unprovisioned for this Worker. |
+| Staff email | `notifications@zyenhomes.com` to `info@zyenhomes.com` only |
+| Approval window | One future window, no longer than 15 minutes, in Toronto time; obtain the exact start and end with live approval |
+
+The compiled Worker is status-only with execution hard-disabled. The intended authenticated route, prepared-booking reader, and recovery reader were exercised through the compiled fixture with two SQLite handles and injected providers. The request supplies the ID and marker. The scoped database lookup supplies the configured contact, fresh verified quote, rate plan, dates, and guest count. Each delivery claim is keyed by request ID and channel. No code resets a spent claim to a sendable state. The source commit of this review is the commit containing this build pin.
+
+### Independent verification and recovery
+
+1. For a future authorized run, record the request and unique marker before dispatch. After submission, independently verify an Inbox inquiry with the matching reservation reference, contact, property, dates and guest count. Verify exactly one received staff message in the destination mailbox with the matching marker, request reference and inquiry reference. A Resend acceptance ID alone does not establish receipt.
+2. If a request, inquiry, or send response is uncertain, close isolated ingress and preserve the isolated database. Inspect the request and delivery rows read-only, then reconcile against the exact Guesty and mailbox evidence. If a provider reference is missing, conduct a separate read-only search using the marker, configured test contact and window. Keep claims spent and record the outcome without retrying.
+3. Before any execution, bind the authenticated entry, trusted quote verifier, independent inbox and mailbox evidence sources, and exact isolated database. Pin the upload candidate and disabled baseline or isolation rollback target. Independently verify the closed gates and disabled public booking and Guesty webhook configuration. A later approved single submission may authorize one fresh quote, one inquiry, and at most one staff email after Inbox verification. Upload, configuration, activation, and any data setup need explicit separate scope.

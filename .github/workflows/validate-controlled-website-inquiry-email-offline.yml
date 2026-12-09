@@ -5,6 +5,7 @@ on:
       - booking-request-transport.mjs
       - 'cloudflare/guesty-website-delivery*.js'
       - cloudflare/guesty-website-intake-candidate.js
+      - cloudflare/guesty-website-prepared-booking.js
       - cloudflare/guesty-nonblocking-contract.js
       - cloudflare/migrations/0007_booking_request_deliveries.sql
       - scripts/validate-website-delivery-worker-offline.mjs
