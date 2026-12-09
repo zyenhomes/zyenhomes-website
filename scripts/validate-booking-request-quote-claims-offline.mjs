@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import worker from "../cloudflare/worker.js";
+import {verifyWebsiteInquiryQuote} from "../cloudflare/booking-request-quote-provenance.js";
 import {createBookingRequestTransport} from "../booking-request-transport.mjs";
 
 const database=new DatabaseSync(":memory:");
 for(const migration of [
  "0001_booking_requests","0003_booking_request_guesty_quote_id",
- "0005_booking_request_idempotency","0006_booking_request_quote_claims","0007_booking_request_deliveries","0007_booking_request_deliveries"
+ "0005_booking_request_idempotency","0006_booking_request_quote_claims","0007_booking_request_deliveries","0007_booking_request_deliveries","0008_booking_request_quote_provenance"
 ])database.exec(readFileSync("cloudflare/migrations/"+migration+".sql","utf8"));
 database.exec("PRAGMA foreign_keys=ON");
 const db={async batch(statements){
@@ -36,6 +37,7 @@ const request=(body=draft,bindings=env)=>worker.fetch(new Request("https://fixtu
  body:JSON.stringify(body)
 }),bindings);
 
+const expiresAt=new Date(Date.now()+3600000).toISOString();
 let quotes=0;
 const entered=Promise.withResolvers(),release=Promise.withResolvers();
 const originalFetch=globalThis.fetch;
@@ -46,7 +48,7 @@ globalThis.fetch=async(url,options)=>{
  quotes++;
  if(quotes===1||quotes===3){
   if(quotes===1){entered.resolve();await release.promise;}
-  return Response.json({_id:"b".repeat(24),rates:{ratePlans:[{ratePlan:{money:{hostPayout:100,currency:"CAD"}}}]}});
+  return Response.json({_id:"b".repeat(24),expiresAt,rates:{ratePlans:[{ratePlan:{id:"default-rateplan-id",money:{hostPayout:100,currency:"CAD"}}}]}});
  }
  throw Error("fixture simulates uncertain quote transport");
 };
@@ -73,6 +75,23 @@ try{
  assert.equal(quotes,1);
  assert.equal(database.prepare("SELECT count(*) AS n FROM booking_requests").get().n,1);
 
+ const record=database.prepare("SELECT * FROM booking_requests WHERE request_id=?").get(pending.requestId);
+ assert.equal(record.guesty_quote_rate_plan_id,"default-rateplan-id");
+ assert.equal(record.guesty_quote_expires_at,expiresAt);
+ const accountId="c".repeat(24);
+ const listing="69140412df75040043bc8c0d";
+ const quote={_id:"b".repeat(24),accountId,unitTypeId:listing,status:"valid",expiresAt,
+  checkInDateLocalized:draft.checkIn,checkOutDateLocalized:draft.checkOut,guestsCount:6,
+  rates:{ratePlans:[{ratePlan:{id:"default-rateplan-id",money:{hostPayout:100,currency:"CAD"}}}]}};
+ assert.deepEqual(verifyWebsiteInquiryQuote({record,quote,accountId}),{verified:true,quoteId:quote._id,
+  ratePlanId:"default-rateplan-id",listingId:listing,expiresAt});
+ for(const changed of [
+  {...quote,status:undefined},{...quote,accountId:"d".repeat(24)},{...quote,guestsCount:7},
+  {...quote,rates:{ratePlans:[{ratePlan:{id:"default-rateplan-id",money:{hostPayout:101,currency:"CAD"}}}]}},
+  {...quote,rates:{ratePlans:[{ratePlan:{id:"default-rateplan-id"},notApplicable:{bookingWindow:true}}]}}
+ ])assert.equal(verifyWebsiteInquiryQuote({record,quote:changed,accountId}).verified,false);
+ assert.equal(verifyWebsiteInquiryQuote({record:{...record,guesty_quote_rate_plan_id:null},quote,accountId}).verified,false);
+ assert.equal(verifyWebsiteInquiryQuote({record,quote,accountId,now:Date.parse(expiresAt)}).verified,false);
  const queued=database.prepare("SELECT request_id,channel,status FROM booking_request_deliveries ORDER BY channel").all()
   .map(row=>({...row}));
  assert.deepEqual(queued,[

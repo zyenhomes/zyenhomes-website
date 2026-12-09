@@ -37,3 +37,9 @@ The production messaging webhook remains a separate verification track. Its repl
 Migration `0007` stages a durable delivery table. The public route now commits the request, one pending Guesty inquiry work item, and one staff email work item waiting for the inquiry in a single D1 batch. Work items contain request references only. The production booking gate is unchanged and no consumer runs from this change.
 
 The public route obtains a Booking Engine quote; the verified isolated inquiry used Guesty's Open API Reservations V3. Before connecting a sender, prove that the selected inquiry adapter accepts the website quote's contract, or align the website quote producer with the reviewed inquiry contract. Keep all existing scoped write approvals and reconciliation safeguards. Release the staff email work item only once the inquiry outcome and its reference are verified.
+
+### Booking Engine quote compatibility
+
+[Guesty's Reservations V3 create-from-quote reference](https://open-api-docs.guesty.com/reference/reservationsopenapicontroller_createreservation) documents Booking Engine quotes as an accepted source. Migration `0008` stages persistence of the selected rate-plan ID and quote expiry alongside the website request. Offline fixtures compare a V3 quote lookup to the saved quote ID, account, listing, dates, guest count, expiry, rate plan, currency, and recorded host payout. The saved website amount is host payout; it must not be compared with the sum of the guest invoice items.
+
+A missing or mismatched field blocks verification. In particular, the public-path fixture does not reuse the isolated test's exception for omitted quote status. The next controlled verification is a scoped read-only Open API lookup of a known Booking Engine quote with independently captured creation evidence. Compatibility with this account and its live response shape remains unverified. No sender or production migration is enabled.

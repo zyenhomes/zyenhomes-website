@@ -4,6 +4,8 @@ on:
     paths:
       - "cloudflare/migrations/**"
       - "cloudflare/worker.js"
+      - "cloudflare/booking-request-quote-provenance.js"
+      - "cloudflare/guesty-nonblocking-contract.js"
       - "booking-request-transport.mjs"
       - "scripts/validate-booking-request-quote-claims-offline.mjs"
       - "scripts/validate-booking-idempotency-migration-offline.mjs"

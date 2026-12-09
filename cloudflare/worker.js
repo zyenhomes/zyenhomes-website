@@ -1,3 +1,4 @@
+import { bookingRequestQuoteProvenance } from "./booking-request-quote-provenance.js";
 import { lookupBookingRequestListing } from "./booking-request-listings.js";
 import { handleDisabledBookingEngineInquiry } from "./guesty-booking-engine-route.js";
 import { receiveGuestyMessageWebhook } from "./guesty-webhooks.js";
@@ -980,7 +981,7 @@ if (url.pathname === "/api/public/quote/149-tyrolean") {
           marketingConsent:b.marketingConsent
         });
         const findSavedRequest=()=>env.BOOKING_DB.prepare(
-          "SELECT request_id,request_payload_fingerprint FROM booking_requests WHERE request_idempotency_key = ?"
+          "SELECT request_id,request_payload_fingerprint,guesty_quote_rate_plan_id,guesty_quote_expires_at FROM booking_requests WHERE request_idempotency_key = ?"
         ).bind(requestKey).first();
         const conflict=()=>reply({success:false,message:"Submission key already used for different details"},409);
         const savedResponse=prior=>prior.request_payload_fingerprint===payloadFingerprint
@@ -1036,13 +1037,14 @@ if (url.pathname === "/api/public/quote/149-tyrolean") {
         if(!Number.isFinite(money?.hostPayout)||money.hostPayout<=0||money.currency&&money.currency!=="CAD")
           return reply({success:false,message:"Unable to verify the current quote"},502);
         const totalCents=Math.round(money.hostPayout*100);
+        const {ratePlanId,expiresAt}=bookingRequestQuoteProvenance(quote,plan);
         const consent=b.marketingConsent===true;
         try {
           const insertRequest=env.BOOKING_DB.prepare(
-            "INSERT INTO booking_requests (request_id,property_id,guest_name,guest_email,guest_phone,check_in,check_out,guests,message,quote_total_cents,quote_currency,marketing_consent,marketing_consent_at,consent_text_version,guesty_quote_id,request_idempotency_key,request_payload_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+            "INSERT INTO booking_requests (request_id,property_id,guest_name,guest_email,guest_phone,check_in,check_out,guests,message,quote_total_cents,quote_currency,marketing_consent,marketing_consent_at,consent_text_version,guesty_quote_id,request_idempotency_key,request_payload_fingerprint,guesty_quote_rate_plan_id,guesty_quote_expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
           ).bind(requestId,propertyId,name,email,phone,checkIn,checkOut,guests,message,totalCents,"CAD",
             consent?1:0,consent?new Date().toISOString():null,consent?"v1":null,guestyQuoteId,
-            requestKey,payloadFingerprint);
+            requestKey,payloadFingerprint,ratePlanId,expiresAt);
           await env.BOOKING_DB.batch([insertRequest,insertDeliveries.bind(requestId,requestId)]);
         } catch {
           // Storage may have succeeded even when its response failed.
