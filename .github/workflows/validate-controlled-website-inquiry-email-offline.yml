@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - booking-request-transport.mjs
+      - scripts/controlled-website-delivery-offline.mjs
+      - scripts/validate-controlled-website-delivery-offline.mjs
+      - scripts/guesty-inquiry-submission-adapter-offline.mjs
+      - scripts/build-guesty-inquiry-request-offline.mjs
       - scripts/controlled-website-inquiry-email-evidence.mjs
       - scripts/validate-controlled-website-inquiry-email-offline.mjs
       - .github/workflows/validate-controlled-website-inquiry-email-offline.yml
@@ -20,3 +24,5 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/validate-controlled-website-inquiry-email-offline.mjs
+
+      - run: node scripts/validate-controlled-website-delivery-offline.mjs
