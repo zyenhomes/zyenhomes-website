@@ -82,7 +82,7 @@ export async function reconcileWebsiteIntakeOffline({ scope, readDeliveryRows, r
 // Explicitly injected fixture harness. The default Worker entry never supplies
 // bindings or an approval and cannot reach this handler.
 export function createOfflineWebsiteIntake({
-  approval, intakeToken, loadPreparedBooking, readInbox, readMailbox, clock = Date.now, ...delivery
+  approval, intakeToken, loadPreparedBooking, readInbox, readMailbox, getGuestyToken, clock = Date.now, ...delivery
 } = {}) {
   return async function handle(request) {
     if (request.method !== "POST" || new URL(request.url).pathname !== PATH)
@@ -99,9 +99,12 @@ export function createOfflineWebsiteIntake({
       if (!prepared || prepared.marker !== scope.marker || prepared.booking?.requestId !== scope.requestId ||
           prepared.quoteVerified !== true || !insideWindow(approval, clock))
         return reply({ code: "prepared_booking_unverified" }, 409);
+      const guestyToken = typeof getGuestyToken === "function" ? await getGuestyToken() : delivery.guestyToken;
+      if (!guestyToken || !insideWindow(approval, clock))
+        return reply({ code: "intake_auth_unverified" }, 409);
       let matchingInbox;
       const result = await rehearseWebsiteDelivery({
-        ...delivery, booking: prepared.booking, marker: scope.marker, inquiryBody: prepared.inquiryBody,
+        ...delivery, guestyToken, booking: prepared.booking, marker: scope.marker, inquiryBody: prepared.inquiryBody,
         transport: (...args) => {
           if (!insideWindow(approval, clock)) throw Error("intake_window_closed");
           return delivery.transport(...args);

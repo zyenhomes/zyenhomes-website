@@ -6,6 +6,10 @@ on:
       - 'cloudflare/guesty-website-delivery*.js'
       - cloudflare/guesty-website-intake-candidate.js
       - cloudflare/guesty-website-prepared-booking.js
+      - cloudflare/guesty-website-intake-runtime.js
+      - cloudflare/guesty-open-api-auth.js
+      - scripts/read-website-inquiry-quote-readonly.mjs
+      - scripts/validate-website-intake-runtime-offline.mjs
       - cloudflare/guesty-nonblocking-contract.js
       - cloudflare/migrations/0007_booking_request_deliveries.sql
       - scripts/validate-website-delivery-worker-offline.mjs
@@ -34,3 +38,5 @@ jobs:
       - run: node scripts/validate-controlled-website-delivery-offline.mjs
 
       - run: node scripts/validate-website-delivery-worker-offline.mjs
+
+      - run: node scripts/validate-website-intake-runtime-offline.mjs
