@@ -29,7 +29,12 @@ for(const [scenario,expected,calls] of [
  ["booking-missing-token",{verified:false,reason:"booking_engine_auth_missing_token"},1],
  ["quote-blocked",{verified:false,reason:"booking_engine_quote_unverified"},3],
  ["missing-evidence",{verified:false,reason:"booking_engine_quote_provenance_incomplete"},3],
- ["mismatch",{verified:false,reason:"quote_identity_unverified"},4]
+ ["equivalent-expiry",{verified:true},4],
+ ["mismatch",{verified:false,reason:"quote_identity_unverified",identityFailures:[
+  {field:"guest_count",issue:"mismatch"}]},4],
+ ["multiple-identity-failures",{verified:false,reason:"quote_identity_unverified",identityFailures:[
+  {field:"account_id",issue:"missing"},{field:"listing_id",issue:"mismatch"},
+  {field:"expiry",issue:"mismatch"},{field:"status",issue:"missing"}]},4]
 ]){
  let n=0;
  const result=await checkWebsiteQuoteCompatibility({env:scenario==="missing-config"?{}:env,sha,
@@ -62,7 +67,13 @@ for(const [scenario,expected,calls] of [
    }
    assert.equal(opt.headers.Authorization,"Bearer open-token");
    assert.equal(opt.body,undefined);
-   return Response.json(scenario==="mismatch"?{...evidence,guestsCount:7}:evidence);
+   if(scenario==="equivalent-expiry")
+    return Response.json({...evidence,expiresAt:"2026-12-08T11:00:00.000-05:00"});
+   if(scenario==="mismatch")return Response.json({...evidence,guestsCount:7});
+   if(scenario==="multiple-identity-failures")
+    return Response.json({...evidence,accountId:null,unitTypeId:"private-listing",status:null,
+     expiresAt:"2026-12-08T16:00:01Z"});
+   return Response.json(evidence);
  }});
  assert.equal(n,calls);
  assert.deepEqual(result,expected);

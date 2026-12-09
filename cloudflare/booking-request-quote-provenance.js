@@ -28,15 +28,35 @@ export function savedQuoteContext(record,now) {
  return {id,listing,ratePlanId,expiresAt};
 }
 
-export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now()}={}) {
+export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now(),reportIdentityFields=false}={}) {
  const fail=reason=>({verified:false,reason});
  const context=savedQuoteContext(record,now);
  if(!context)return fail("saved_quote_provenance_unverified");
  const {id,listing,ratePlanId,expiresAt}=context;
- if(!accountId||quote?._id!==id||quote.accountId!==accountId||quote.unitTypeId!==listing||
-    quote.checkInDateLocalized!==record.check_in||quote.checkOutDateLocalized!==record.check_out||
-    quote.guestsCount!==record.guests||quote.expiresAt!==expiresAt||quote.status!=="valid")
-  return fail("quote_identity_unverified");
+ // Compare timezone-qualified expiration timestamps as instants. All other
+ // identity checks still require the documented fields and exact values.
+ const readExpiry=quote?.expiresAt;
+ const expiryMatches=typeof readExpiry==="string"&&
+  /T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(readExpiry)&&
+  Date.parse(readExpiry)===Date.parse(expiresAt);
+ const identity=[
+  ["quote_id",quote?._id,quote?._id===id],
+  ["account_id",quote?.accountId,Boolean(accountId)&&quote?.accountId===accountId],
+  ["listing_id",quote?.unitTypeId,quote?.unitTypeId===listing],
+  ["check_in",quote?.checkInDateLocalized,quote?.checkInDateLocalized===record.check_in],
+  ["check_out",quote?.checkOutDateLocalized,quote?.checkOutDateLocalized===record.check_out],
+  ["guest_count",quote?.guestsCount,quote?.guestsCount===record.guests],
+  ["expiry",readExpiry,expiryMatches],
+  ["status",quote?.status,quote?.status==="valid"]
+ ];
+ const failures=identity.filter(([, ,matches])=>!matches);
+ if(failures.length){
+  const result=fail("quote_identity_unverified");
+  if(reportIdentityFields)result.identityFailures=failures.map(([field,value])=>({
+   field,issue:value==null?"missing":"mismatch"
+  }));
+  return result;
+ }
  let plan;
  try {({plan}=selectedRatePlan(quote,ratePlanId));} catch {return fail("quote_rate_plan_unverified");}
  // Website intake records the Booking Engine host payout. An invoice sum
