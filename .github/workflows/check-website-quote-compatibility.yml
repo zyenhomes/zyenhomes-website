@@ -1,0 +1,51 @@
+name: Check One Website Quote Compatibility
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact reviewed main commit SHA
+        required: true
+        type: string
+      check_in:
+        description: Approved available check-in for 109 Plater (YYYY-MM-DD)
+        required: true
+        type: string
+      check_out:
+        description: Approved check-out (YYYY-MM-DD)
+        required: true
+        type: string
+      confirmation:
+        description: CHECK_ONE_WEBSITE_QUOTE followed by reviewed SHA, 109-plater, check-in, check-out and 6
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: one-website-quote-compatibility
+  cancel-in-progress: false
+jobs:
+  check:
+    if: ${{ false && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('CHECK_ONE_WEBSITE_QUOTE {0} 109-plater {1} {2} 6', github.sha, inputs.check_in, inputs.check_out) }}
+    runs-on: ubuntu-latest
+    environment: guesty-webhook-activation
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-website-quote-compatibility-offline.mjs
+      - run: node scripts/check-website-quote-compatibility.mjs
+        env:
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          QUOTE_CHECK_IN: ${{ inputs.check_in }}
+          QUOTE_CHECK_OUT: ${{ inputs.check_out }}
+          QUOTE_APPROVAL: ${{ inputs.confirmation }}
+          GUESTY_EXPECTED_ACCOUNT_ID: ${{ vars.GUESTY_EXPECTED_ACCOUNT_ID }}
+          GUESTY_CLIENT_ID: ${{ secrets.GUESTY_CLIENT_ID }}
+          GUESTY_CLIENT_SECRET: ${{ secrets.GUESTY_CLIENT_SECRET }}
+          GUESTY_OPEN_API_CLIENT_ID: ${{ secrets.GUESTY_OPEN_API_CLIENT_ID }}
+          GUESTY_OPEN_API_CLIENT_SECRET: ${{ secrets.GUESTY_OPEN_API_CLIENT_SECRET }}
