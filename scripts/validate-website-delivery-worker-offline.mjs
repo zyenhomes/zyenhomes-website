@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 
 const entry = process.argv[2] ? pathToFileURL(resolve(process.argv[2])) :
   new URL("../cloudflare/guesty-website-delivery-worker-candidate.js", import.meta.url);
-const { default: worker, rehearseWebsiteDelivery } = await import(entry);
+const { default: worker, rehearseWebsiteDelivery, createOfflineWebsiteIntake, reconcileWebsiteIntakeOffline } = await import(entry);
 const endpoint = "https://fixture.invalid";
 assert.equal((await worker.fetch(new Request(endpoint + "/"))).status, 200);
 assert.equal((await worker.fetch(new Request(endpoint + "/test", { method: "POST" }))).status, 403);
@@ -64,10 +64,42 @@ for (const mode of ["success", "wrong-scope", "inquiry-timeout", "inbox-missing"
       verifyInbox: async evidence => evidence.reference === inquiryReference && mode !== "inbox-missing",
       verifyMailbox: async evidence => evidence.marker === marker && mode !== "mail-accepted",
     };
-    const [result, duplicate] = await Promise.all([
-      rehearseWebsiteDelivery({ ...options, db: adapter(a) }),
-      rehearseWebsiteDelivery({ ...options, db: adapter(b) }),
-    ]);
+    const now = 10_000;
+    const scope = { requestId: booking.requestId, marker };
+    const token = "fixture-intake-token-000000001";
+    const target = endpoint + "/internal/controlled-website-intake";
+    const readInbox = async () => mode === "inbox-missing" ? [] : [{
+      ...scope, reference: inquiryReference, status: "inquiry", propertyId: booking.propertyId,
+      checkIn: booking.checkIn, checkOut: booking.checkOut, guests: booking.guests, contact: "Zyen Test",
+    }];
+    const readMailbox = async () => mode === "mail-accepted" ? [] : [{
+      ...scope, providerId: "fixture-provider-id-001", inquiryReference, recipient: "info@zyenhomes.com",
+      delivered: true,
+    }];
+    let bookingLoads = 0;
+    const dependencies = {
+      ...options, readInbox, readMailbox, intakeToken: token, clock: () => now,
+      approval: { ...scope, startMs: now - 1, endMs: now + 60_000 },
+      loadPreparedBooking: async () => {
+        bookingLoads++;
+        return { ...options, marker, quoteVerified: true };
+      },
+    };
+    const request = (body = scope, authorization = token) => new Request(target, {
+      method: "POST", headers: { Authorization: "Bearer " + authorization }, body: JSON.stringify(body),
+    });
+    const intake = createOfflineWebsiteIntake({ ...dependencies, db: adapter(a) });
+    assert.equal((await intake(request(scope, "wrong-token"))).status, 403);
+    assert.equal((await intake(request({ ...scope, quoteId: booking.quoteId }))).status, 400);
+    assert.equal((await intake(request({ ...scope, marker: "different-marker-000000000" }))).status, 400);
+    const late = createOfflineWebsiteIntake({ ...dependencies, clock: () => now + 60_000 });
+    assert.equal((await late(request())).status, 403);
+    assert.equal(bookingLoads, 0);
+    const rival = createOfflineWebsiteIntake({ ...dependencies, db: adapter(b) });
+    const responses = await Promise.all([intake(request()), rival(request())]);
+    const outcomes = await Promise.all(responses.map(response => response.json()));
+    const result = outcomes.find(x => x.inquiry !== "already_claimed");
+    const duplicate = outcomes.find(x => x.inquiry === "already_claimed") ?? outcomes[1];
     if (mode === "wrong-scope") {
       assert.equal(result.inquiry, "invalid_scope");
       assert.equal(duplicate.inquiry, "invalid_scope");
@@ -87,6 +119,21 @@ for (const mode of ["success", "wrong-scope", "inquiry-timeout", "inbox-missing"
     assert.equal(rows[0].status, verified ? "succeeded" : "manual_review");
     assert.equal(rows[1].status, !verified ? "waiting_for_inquiry" : mode === "success" ? "succeeded" : "manual_review");
     if (mode === "mail-accepted") assert.equal(rows[1].external_reference, "fixture-provider-id-001");
+    const readDeliveryRows = async () => b.prepare(
+      "SELECT channel,status,external_reference FROM booking_request_deliveries WHERE request_id=? ORDER BY channel"
+    ).all(booking.requestId);
+    const before = await readDeliveryRows();
+    const recovered = await reconcileWebsiteIntakeOffline({ scope, readDeliveryRows, readInbox, readMailbox });
+    assert.equal(recovered.verified, mode === "success");
+    if (mode === "mail-accepted") assert.equal(recovered.email, "missing");
+    if (mode === "success") {
+      const wrongProvider = await reconcileWebsiteIntakeOffline({ scope, readDeliveryRows, readInbox,
+        readMailbox: async () => (await readMailbox()).map(message => ({ ...message, providerId: "different-provider-001" })),
+      });
+      assert.equal(wrongProvider.email, "mismatch");
+    }
+    assert.deepEqual(await readDeliveryRows(), before);
+    assert.equal(calls.length, verified ? 2 : 1);
   } finally {
     a.close();
     b.close();

@@ -2,6 +2,7 @@ import { executeWebsiteDelivery, WEBSITE_DELIVERY_ENABLED } from "./guesty-websi
 
 // A separate status-only Worker build. No public route, credentials or default
 // provider transport are attached. The fixture imports the adapter directly.
+export { createOfflineWebsiteIntake, reconcileWebsiteIntakeOffline } from "./guesty-website-intake-candidate.js";
 export { rehearseWebsiteDelivery } from "./guesty-website-delivery-candidate.js";
 export default {
   async fetch(request) {
