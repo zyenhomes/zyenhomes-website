@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   check:
-    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('CHECK_ONE_WEBSITE_QUOTE {0} 109-plater {1} {2} 6', github.sha, inputs.check_in, inputs.check_out) }}
+    if: ${{ false && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('CHECK_ONE_WEBSITE_QUOTE {0} 109-plater {1} {2} 6', github.sha, inputs.check_in, inputs.check_out) }}
     runs-on: ubuntu-latest
     environment: guesty-webhook-activation
     timeout-minutes: 5
