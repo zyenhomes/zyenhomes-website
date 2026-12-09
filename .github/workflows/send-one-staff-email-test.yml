@@ -1,0 +1,37 @@
+name: Send One Staff Email Test
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact reviewed main commit SHA
+        required: true
+        type: string
+      confirmation:
+        description: SEND_ONE_STAFF_EMAIL_TEST followed by the reviewed SHA
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: one-resend-staff-email-test
+  cancel-in-progress: false
+jobs:
+  email:
+    if: ${{ false && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('SEND_ONE_STAFF_EMAIL_TEST {0}', github.sha) }}
+    environment: resend-staff-email-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-one-staff-email-offline.mjs
+      - run: node scripts/send-one-staff-email-test.mjs
+        env:
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          EMAIL_APPROVAL: ${{ inputs.confirmation }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
