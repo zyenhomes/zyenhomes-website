@@ -1,0 +1,22 @@
+name: Validate controlled website inquiry and email (offline)
+on:
+  pull_request:
+    paths:
+      - booking-request-transport.mjs
+      - scripts/controlled-website-inquiry-email-evidence.mjs
+      - scripts/validate-controlled-website-inquiry-email-offline.mjs
+      - .github/workflows/validate-controlled-website-inquiry-email-offline.yml
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/validate-controlled-website-inquiry-email-offline.mjs
