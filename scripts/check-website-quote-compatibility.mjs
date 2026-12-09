@@ -25,21 +25,33 @@ export async function checkWebsiteQuoteCompatibility({env,sha,checkIn,checkOut,a
   return blocked("quote_check_configuration_invalid");
 
  const bounded=(url,options)=>transport(url,{...options,redirect:"error",signal:AbortSignal.timeout(15000)});
+ let auth;
+ try {
+  auth=await bounded(BOOKING_AUTH,{method:"POST",
+   headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},
+   body:new URLSearchParams({grant_type:"client_credentials",scope:"booking_engine:api",
+    client_id:env.GUESTY_CLIENT_ID,client_secret:env.GUESTY_CLIENT_SECRET}).toString()});
+ }catch(error){
+  return blocked(error?.name==="TimeoutError"||error?.name==="AbortError"?
+   "booking_engine_auth_timeout":"booking_engine_auth_transport");
+ }
+ if(!auth?.ok){
+  const httpStatus=Number.isInteger(auth?.status)&&auth.status>=300&&auth.status<=599?auth.status:undefined;
+  let code;
+  try{code=(await auth?.json())?.error;}catch{}
+  const oauthError=["invalid_client","invalid_grant","invalid_scope","invalid_request",
+   "unauthorized_client","unsupported_grant_type"].includes(code)?code:undefined;
+  return {verified:false,reason:"booking_engine_auth_rejected",httpStatus,oauthError};
+ }
+ let tokenPayload;
+ try{tokenPayload=await auth.json();}catch{return blocked("booking_engine_auth_invalid_json");}
+ const bookingToken=tokenPayload?.access_token;
+ if(typeof bookingToken!=="string"||!bookingToken.trim())return blocked("booking_engine_auth_missing_token");
  const open=await requestGuestyOpenApiToken({env:{...env,GUESTY_OPEN_API_AUTH_ENABLED:"true"},now,transport:(url,options)=>{
   if(url!==OPEN_API_TOKEN_ENDPOINT||options.method!=="POST")throw Error("open_api_transport_denied");
   return bounded(url,options);
  }});
  if(!open.ok)return blocked("open_api_auth_failed");
- let bookingToken;
- try {
-  const auth=await bounded(BOOKING_AUTH,{method:"POST",
-   headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},
-   body:new URLSearchParams({grant_type:"client_credentials",scope:"booking_engine:api",
-    client_id:env.GUESTY_CLIENT_ID,client_secret:env.GUESTY_CLIENT_SECRET}).toString()});
-  if(!auth?.ok)return blocked("booking_engine_auth_failed");
-  bookingToken=(await auth.json())?.access_token;
- }catch{return blocked("booking_engine_auth_failed");}
- if(typeof bookingToken!=="string"||!bookingToken.trim())return blocked("booking_engine_auth_failed");
 
  const listingId=lookupBookingRequestListing(PROPERTY);
  let quote;
