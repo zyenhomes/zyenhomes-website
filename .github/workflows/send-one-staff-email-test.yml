@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   email:
-    if: ${{ false && github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('SEND_ONE_STAFF_EMAIL_TEST {0}', github.sha) }}
+    if: ${{ github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('SEND_ONE_STAFF_EMAIL_TEST {0}', github.sha) }}
     environment: resend-staff-email-test
     runs-on: ubuntu-latest
     timeout-minutes: 5
