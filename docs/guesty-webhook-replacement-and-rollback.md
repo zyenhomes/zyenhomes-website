@@ -1,0 +1,25 @@
+# Guesty messaging webhook replacement and rollback
+
+**Status: offline review.** Keep the existing Guesty subscription disabled and in place. Keep public booking requests disabled and all execution gates closed. No endpoint change, Worker invocation, message, or replay is part of this review.
+
+## Verified starting point
+
+- Existing endpoint `ep_3LbQr13E2fKSxBugKJSxLq7Yb7p` matches `https://zyenhomes-booking-api.brendan-nguyen-90f.workers.dev/api/webhooks/guesty/messages` and subscribes to `reservation.messageReceived` and `reservation.messageSent`.
+- Guesty Support previously found no pending or in-flight deliveries and said reactivation would not replay failed attempts. Its latest reply recommends deletion and creation. The replacement requirement, delivery start behavior, signing-secret handoff and replay behavior for a **replacement** are awaiting confirmation.
+- The [production preflight](https://github.com/zyenhomes/zyenhomes-website/pull/214#issuecomment-7557442719) confirmed version `e843554a-3d79-4298-8ddc-bbef21c31c53` at 100%, `GUESTY_WEBHOOKS_ENABLED=true`, `BOOKING_REQUESTS_ENABLED=false`, the enabled hostname, and the presence of `GUESTY_WEBHOOK_SECRET`. The receiver was not invoked. Its HTTP behavior and timing remain unverified.
+- The receiver authenticates requests with one signing secret and archives only the allowed message event types. Unknown signatures fail before archiving. Preserve those checks during any future cutover.
+
+## Cutover decision
+
+1. **If Guesty can reactivate in place**, use that procedure only under a separate approval. Reconfirm destination, events, signing-secret continuity and no replay immediately before reactivation. If Guesty requires a receiver check, approve the exact request, expected result and scope separately before reactivation.
+2. **If replacement is required**, first obtain Guesty's explicit answer on whether the old subscription can remain disabled while a new one is prepared, when the new subscription starts delivering, how the exact new signing secret is obtained, how delivery can be paused or delayed, and whether replacement can release old deliveries. If there is no supported way to make the verifier ready before the first delivery, stop and ask Guesty for a coordinated cutover. A signing failure or a deliberate HTTP error is not a substitute for a pause.
+3. **Before an approved replacement**, record the old endpoint configuration, active Worker version and exact archive binding. Verify the method to establish the new secret in a reviewed inactive Worker version or confirm documented secret continuity. Keep the secret out of logs, tickets and PRs. If changing the Worker is necessary, verify code and configuration preservation, including the booking flag, archive target and ability to restore the previous version. Approve each Worker activation separately.
+4. **During an approved cutover**, prevent overlapping active subscriptions. Activate only after the receiver can authenticate the new subscription and Guesty has reconfirmed no replay. Record the new endpoint ID, exact destination and events, effective UTC time, active Worker version and traffic. If Guesty requires deletion first, treat it as irreversible. Require explicit approval for the loss of the old subscription ID and any gap in deliveries before proceeding.
+5. **After cutover**, verify endpoint settings and receiver metadata read-only. A separately authorized outbound test may send one uniquely marked message and verify one delivery and one matching archive row using the [controlled test procedure](guesty-webhook-activation-plan.md). Stop on an ambiguous result. No replay or repeat send.
+
+## Rollback and reconciliation
+
+- Stop the cutover on an unexpected endpoint state, signature failures, late or non-2xx responses, duplicate deliveries, or unverifiable archive evidence. Preserve delivery IDs, status and timestamps, and use read-only reconciliation.
+- If the new subscription is active, obtain the separate approval required to stop its deliveries through Guesty's supported procedure. Confirm that deliveries have stopped before a Worker rollback that would remove its signing secret. If delivery cannot be stopped safely, coordinate recovery with Guesty Support.
+- If a Worker change was made, the proposed rollback for **this cutover** is the exact pre-cutover receiver version verified immediately before execution. The current candidate for that role is `e843554a-3d79-4298-8ddc-bbef21c31c53`. Verify its secret binding, archive target and booking flag before approval. The historical promotion rollback `4a996889-13c9-4e63-bf73-c8a963534217` requires its own review before use for webhook recovery.
+- Worker rollback does not restore a deleted Guesty subscription or rewind D1. Leave a preserved old subscription disabled unless its activation is separately approved. If it was deleted, contact Support with the recorded endpoint and delivery evidence. Preserve archive rows and never replay automatically.

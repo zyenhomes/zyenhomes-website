@@ -13,7 +13,7 @@ Reviewed PR head `27302853fdf6370eff8bd2bb8e28321da1e16b20`. Local checks passed
 
 ## Outstanding production checks
 
-1. Guesty Support must confirm whether re-enabling the existing endpoint would release queued, in-flight, or scheduled deliveries and provide a supported enablement path for this account. Leave the endpoint disabled while either answer is outstanding.
+1. Guesty Support found no pending or in-flight deliveries for the current endpoint. Its later recommendation to replace it conflicts with earlier guidance. Keep it disabled while Support confirms the supported procedure, signing-secret handoff, delivery start, and replacement replay behavior. See the [replacement and rollback plan](guesty-webhook-replacement-and-rollback.md).
 2. After those prerequisites are satisfied and the controlled test is authorized, verify the signed outbound event in Guesty's delivery log and exactly one matching archive row. Use the scoped procedure in [the messaging activation plan](guesty-webhook-activation-plan.md).
 3. The website's public booking request flow remains disabled. Any public booking launch requires a separate decision, review of the exact production booking configuration, and its own controlled production verification. The isolated inquiry and fixture results provide evidence for that review.
 4. Rollback and historical delivery replay require separate approval. An ambiguous production result calls for read-only reconciliation.
