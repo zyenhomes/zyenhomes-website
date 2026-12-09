@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+import worker from "../cloudflare/worker.js";
+import {createBookingRequestTransport} from "../booking-request-transport.mjs";
+
+const database=new DatabaseSync(":memory:");
+for(const migration of [
+ "0001_booking_requests","0003_booking_request_guesty_quote_id",
+ "0005_booking_request_idempotency","0006_booking_request_quote_claims","0006_booking_request_quote_claims"
+])database.exec(readFileSync("cloudflare/migrations/"+migration+".sql","utf8"));
+const db={prepare(sql){
+ const statement=database.prepare(sql);
+ return {bind(...values){
+  return {first:async()=>statement.get(...values),run:async()=>statement.run(...values)};
+ }};
+}};
+const env={BOOKING_REQUESTS_ENABLED:"true",BOOKING_DB:db,
+ BOOKING_RATE_LIMITER:{limit:async()=>({success:true})},
+ GUESTY_TOKEN_KV:{get:async()=>({accessToken:"fixture",expiresAt:Date.now()+3600000})}};
+const day=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
+const draft={propertyId:"109-plater",name:"Fixture Guest",email:"fixture@example.com",phone:"5550100000",
+ checkIn:day(2),checkOut:day(4),guests:6,marketingConsent:false,requestKey:"fixture_booking_claim_123456"};
+const request=(body=draft,bindings=env)=>worker.fetch(new Request("https://fixture.test/api/public/booking-request",{
+ method:"POST",headers:{Origin:"https://zyenhomes.com","CF-Connecting-IP":"192.0.2.1","Content-Type":"application/json"},
+ body:JSON.stringify(body)
+}),bindings);
+
+let quotes=0;
+const entered=Promise.withResolvers(),release=Promise.withResolvers();
+const originalFetch=globalThis.fetch;
+globalThis.fetch=async(url,options)=>{
+ assert.equal(url,"https://booking.guesty.com/api/reservations/quotes");
+ assert.equal(options.method,"POST");
+ assert.equal(options.headers.Authorization,"Bearer fixture");
+ quotes++;
+ if(quotes===1){
+  entered.resolve();
+  await release.promise;
+  return Response.json({_id:"b".repeat(24),rates:{ratePlans:[{ratePlan:{money:{hostPayout:100,currency:"CAD"}}}]}});
+ }
+ throw Error("fixture simulates uncertain quote transport");
+};
+try{
+ assert.equal((await request(draft,{...env,BOOKING_REQUESTS_ENABLED:"false"})).status,503);
+ assert.equal(quotes,0);
+ const first=request();
+ assert.equal(await Promise.race([entered.promise.then(()=>true),first.then(()=>false)]),true,
+  "winning request must reach the fixture quote");
+ const duplicate=await request();
+ assert.equal(duplicate.status,202);
+ const pending=await duplicate.json();
+ assert.equal(pending.status,"pending_review");
+ assert.ok(pending.requestId);
+ assert.equal((await request({...draft,guests:7})).status,409);
+ assert.equal(quotes,1);
+ release.resolve();
+ const saved=await first;
+ assert.equal(saved.status,201);
+ assert.equal((await saved.json()).requestId,pending.requestId);
+ const repeated=await request();
+ assert.equal(repeated.status,200);
+ assert.equal((await repeated.json()).requestId,pending.requestId);
+ assert.equal(quotes,1);
+ assert.equal(database.prepare("SELECT count(*) AS n FROM booking_requests").get().n,1);
+
+ const uncertain={...draft,requestKey:"fixture_booking_claim_654321"};
+ assert.equal((await request(uncertain)).status,503);
+ const transport=createBookingRequestTransport({fetchImpl:async()=>request(uncertain)});
+ const unresolved=await transport(uncertain);
+ assert.equal(unresolved.reason,"uncertain_manual_review");
+ assert.equal(unresolved.retryAutomatically,false);
+ assert.ok(unresolved.requestId);
+ assert.equal(quotes,2);
+ assert.equal(database.prepare("SELECT count(*) AS n FROM booking_requests").get().n,1);
+ const gone={...draft,requestKey:"fixture_booking_claim_987654"};
+ database.exec("DROP TABLE booking_request_quote_claims");
+ assert.equal((await request(gone)).status,503);
+ assert.equal(quotes,2,"missing migration must block before external calls");
+}finally{
+ release.resolve();
+ globalThis.fetch=originalFetch;
+}
+console.log("PASS: SQLite claim admits one quote per key, preserves saved references, and blocks uncertain replays");

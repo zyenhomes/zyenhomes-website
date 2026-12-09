@@ -2,7 +2,10 @@ name: Validate Booking Idempotency Migration (Offline)
 on:
   pull_request:
     paths:
-      - "cloudflare/migrations/0005_booking_request_idempotency.sql"
+      - "cloudflare/migrations/**"
+      - "cloudflare/worker.js"
+      - "booking-request-transport.mjs"
+      - "scripts/validate-booking-request-quote-claims-offline.mjs"
       - "scripts/validate-booking-idempotency-migration-offline.mjs"
       - ".github/workflows/validate-booking-idempotency-migration-offline.yml"
   workflow_dispatch:
@@ -15,3 +18,4 @@ jobs:
         with:
           node-version: "22"
       - run: node scripts/validate-booking-idempotency-migration-offline.mjs
+      - run: node scripts/validate-booking-request-quote-claims-offline.mjs

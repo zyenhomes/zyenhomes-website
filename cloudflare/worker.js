@@ -979,13 +979,36 @@ if (url.pathname === "/api/public/quote/149-tyrolean") {
           propertyId,name,email,phone,checkIn,checkOut,guests,message,
           marketingConsent:b.marketingConsent
         });
-        const prior=await env.BOOKING_DB.prepare(
+        const findSavedRequest=()=>env.BOOKING_DB.prepare(
           "SELECT request_id,request_payload_fingerprint FROM booking_requests WHERE request_idempotency_key = ?"
         ).bind(requestKey).first();
-        if(prior) return prior.request_payload_fingerprint===payloadFingerprint
+        const conflict=()=>reply({success:false,message:"Submission key already used for different details"},409);
+        const savedResponse=prior=>prior.request_payload_fingerprint===payloadFingerprint
           ?reply({success:true,requestId:prior.request_id,status:"received",guestySyncStatus:"pending",
             message:"Request already received. This is not a confirmed reservation."},200)
-          :reply({success:false,message:"Submission key already used for different details"},409);
+          :conflict();
+        const prior=await findSavedRequest();
+        if(prior) return savedResponse(prior);
+
+        // Migration 0006 serializes quote creation by request key. Keep the
+        // claim if a quote or storage response is uncertain so a replay cannot
+        // create another quote. The claim ID also identifies the saved request.
+        const requestId=crypto.randomUUID();
+        const claim=await env.BOOKING_DB.prepare(
+          "INSERT INTO booking_request_quote_claims (request_key,payload_fingerprint,request_id) VALUES (?,?,?) " +
+          "ON CONFLICT(request_key) DO NOTHING RETURNING request_id"
+        ).bind(requestKey,payloadFingerprint,requestId).first();
+        if(claim?.request_id!==requestId){
+          const saved=await findSavedRequest();
+          if(saved) return savedResponse(saved);
+          const existing=await env.BOOKING_DB.prepare(
+            "SELECT request_id,payload_fingerprint FROM booking_request_quote_claims WHERE request_key = ?"
+          ).bind(requestKey).first();
+          if(!existing) throw Error("Booking request claim uncertain");
+          if(existing.payload_fingerprint!==payloadFingerprint) return conflict();
+          return reply({success:false,requestId:existing.request_id,status:"pending_review",
+            message:"This request is already being processed or needs review. Please do not submit it again."},202);
+        }
         // Reprice server-side. Never trust a total supplied by the browser.
         const token=await getGuestyToken(env);
         const quoteRes=await fetch("https://booking.guesty.com/api/reservations/quotes",{
@@ -1004,7 +1027,6 @@ if (url.pathname === "/api/public/quote/149-tyrolean") {
         if(!Number.isFinite(money?.hostPayout)||money.hostPayout<=0||money.currency&&money.currency!=="CAD")
           return reply({success:false,message:"Unable to verify the current quote"},502);
         const totalCents=Math.round(money.hostPayout*100);
-        const requestId=crypto.randomUUID();
         const consent=b.marketingConsent===true;
         try {
           await env.BOOKING_DB.prepare(
@@ -1013,21 +1035,15 @@ if (url.pathname === "/api/public/quote/149-tyrolean") {
             consent?1:0,consent?new Date().toISOString():null,consent?"v1":null,guestyQuoteId,
             requestKey,payloadFingerprint).run();
         } catch {
-          // A simultaneous request may have won the UNIQUE-key race. Read back
-          // only the matching key; never create a second booking or Guesty write.
-          const winner=await env.BOOKING_DB.prepare(
-            "SELECT request_id,request_payload_fingerprint FROM booking_requests WHERE request_idempotency_key = ?"
-          ).bind(requestKey).first();
-          if(winner) return winner.request_payload_fingerprint===payloadFingerprint
-            ?reply({success:true,requestId:winner.request_id,status:"received",guestySyncStatus:"pending",
-              message:"Request already received. This is not a confirmed reservation."},200)
-            :reply({success:false,message:"Submission key already used for different details"},409);
+          // Storage may have succeeded even when its response failed.
+          const winner=await findSavedRequest();
+          if(winner) return savedResponse(winner);
           throw Error("Booking request storage uncertain");
         }
         return reply({success:true,requestId,status:"received",guestySyncStatus:"pending",
           message:"Request received by Zyen Homes. This is not a confirmed reservation."},201);
       } catch {
-        return reply({success:false,message:"Could not save request. Please try again"},503);
+        return reply({success:false,message:"Could not verify receipt of the request."},503);
       }
     }
 
