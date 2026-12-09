@@ -4,7 +4,9 @@ for(const file of ["zyen-116-calendar-pilot.js","zyen-connected-calendar.js"]){
  const s=readFileSync(file,"utf8");
  new Function(s);
  assert.match(s,/import\("\.\/booking-form-api-bridge\.mjs"\)/);
- assert.match(s,/createBookingFormApiBridge\(\)\.submit\(apiDraft\)/);
+ assert.match(s,/bookingBridge\?\?=api\.createBookingFormApiBridge\(\)/);
+ assert.match(s,/await api\.submitBookingForm\(\{bridge:bookingBridge,input:apiDraft,openEmail\}\)/);
+ assert.match(s,/if\(submitting \|\| !quotedTotal/);
  assert.match(s,/marketingConsent:false/);
  assert.match(s,/window\.location\.href=href/);
  assert.match(s,/mailto:info@zyenhomes\.com/);
