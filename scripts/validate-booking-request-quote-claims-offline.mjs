@@ -114,7 +114,7 @@ try{
  assert.deepEqual(await readWebsiteInquiryQuote({...opts,transport:async()=>new Response(null,{status:410})}),
   {verified:false,reason:"quote_read_410"});
  assert.deepEqual(await readWebsiteInquiryQuote({...opts,transport:async()=>Response.json({...quote,accountId:"d".repeat(24)})}),
-  {verified:false,reason:"quote_identity_unverified"});
+  {verified:false,reason:"quote_identity_unverified",identityFailures:[{field:"account_id",issue:"mismatch"}]});
  const queued=database.prepare("SELECT request_id,channel,status FROM booking_request_deliveries ORDER BY channel").all()
   .map(row=>({...row}));
  assert.deepEqual(queued,[

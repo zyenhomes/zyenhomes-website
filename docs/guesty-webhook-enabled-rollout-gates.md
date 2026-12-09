@@ -17,3 +17,7 @@ Reviewed PR head `27302853fdf6370eff8bd2bb8e28321da1e16b20`. Local checks passed
 2. After those prerequisites are satisfied and the controlled test is authorized, verify the signed outbound event in Guesty's delivery log and exactly one matching archive row. Use the scoped procedure in [the messaging activation plan](guesty-webhook-activation-plan.md).
 3. The website's public booking request flow remains disabled. Any public booking launch requires a separate decision, review of the exact production booking configuration, and its own controlled production verification. The isolated inquiry and fixture results provide evidence for that review.
 4. Rollback and historical delivery replay require separate approval. An ambiguous production result calls for read-only reconciliation.
+
+## Change approvals
+
+A new Worker candidate requires separate explicit user approval. A regular `wrangler deploy` is **not acceptable** for this review. Promotion requires another explicit user approval after the candidate and rollback target are verified. Obtain separate approval before manual replay.

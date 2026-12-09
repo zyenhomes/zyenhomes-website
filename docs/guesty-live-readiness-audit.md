@@ -57,3 +57,7 @@ The closed-gate **Check One Website Quote Compatibility** workflow is staged for
 [Run 48210805819](https://github.com/zyenhomes/zyenhomes-website/actions/runs/48210805819) passed configuration validation and Open API authentication, then stopped at Booking Engine authentication before creating a quote. The recorded error did not distinguish an HTTP rejection from transport or response failure. The request URL, content type, client-credentials grant, and scope match [Guesty's Booking Engine authentication reference](https://booking-api-docs.guesty.com/docs/authentication-1) and the website Worker. The same secret names in GitHub and Cloudflare do not establish that they contain the same credential pair.
 
 The offline change checks Booking Engine authentication first and reports only a fixed failure category, an HTTP status, and an allowlisted OAuth error code when available. It never emits raw provider text or credentials. Fixture coverage includes rejection, rate limit, timeout, transport error, malformed JSON and absent token. A new live diagnostic requires separate approval.
+
+## Live-write decision
+
+**NOT READY FOR LIVE WRITE.** Account ownership and configuration of the fresh isolated target must be confirmed before an authorized candidate test. No automatic retries. An ambiguous inquiry or email requires independent read-only reconciliation.

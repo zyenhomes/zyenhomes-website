@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - booking-request-transport.mjs
+      - 'cloudflare/guesty-website-delivery*.js'
+      - cloudflare/guesty-nonblocking-contract.js
+      - cloudflare/migrations/0007_booking_request_deliveries.sql
+      - scripts/validate-website-delivery-worker-offline.mjs
       - scripts/controlled-website-delivery-offline.mjs
       - scripts/validate-controlled-website-delivery-offline.mjs
       - scripts/guesty-inquiry-submission-adapter-offline.mjs
@@ -26,3 +30,5 @@ jobs:
       - run: node scripts/validate-controlled-website-inquiry-email-offline.mjs
 
       - run: node scripts/validate-controlled-website-delivery-offline.mjs
+
+      - run: node scripts/validate-website-delivery-worker-offline.mjs
