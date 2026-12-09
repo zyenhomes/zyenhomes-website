@@ -21,7 +21,7 @@ export async function readWebsiteInquiryQuote({record,accountId,token,transport,
  if(!response?.ok)return blocked(quoteHttpFailure(response?.status));
  let raw;
  try {raw=await response.json();}catch{return blocked("quote_read_json_invalid");}
- // Compatibility evidence is limited to booleans and the fixed reason codes.
- const result=verifyWebsiteInquiryQuote({record,quote:raw?.results??raw,accountId,now:clock()});
+ // Compatibility evidence is limited to booleans and fixed diagnostic codes.
+ const result=verifyWebsiteInquiryQuote({record,quote:raw?.results??raw,accountId,now:clock(),reportIdentityFields:true});
  return result.verified?{verified:true}:result;
 }
