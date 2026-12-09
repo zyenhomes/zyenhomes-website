@@ -28,7 +28,7 @@ export function savedQuoteContext(record,now) {
  return {id,listing,ratePlanId,expiresAt};
 }
 
-export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now(),reportIdentityFields=false}={}) {
+export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now(),reportIdentityFields=false,allowOmittedStatus=false}={}) {
  const fail=reason=>({verified:false,reason});
  const context=savedQuoteContext(record,now);
  if(!context)return fail("saved_quote_provenance_unverified");
@@ -39,6 +39,9 @@ export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now()
  const expiryMatches=typeof readExpiry==="string"&&
   /T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(readExpiry)&&
   Date.parse(readExpiry)===Date.parse(expiresAt);
+ // A successful exact-ID GET can omit status. A matching future expiry
+ // still has to pass, along with every identity, plan and amount check.
+ const statusOmitted=quote!=null&&!Object.hasOwn(quote,"status");
  const identity=[
   ["quote_id",quote?._id,quote?._id===id],
   ["account_id",quote?.accountId,Boolean(accountId)&&quote?.accountId===accountId],
@@ -47,7 +50,7 @@ export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now()
   ["check_out",quote?.checkOutDateLocalized,quote?.checkOutDateLocalized===record.check_out],
   ["guest_count",quote?.guestsCount,quote?.guestsCount===record.guests],
   ["expiry",readExpiry,expiryMatches],
-  ["status",quote?.status,quote?.status==="valid"]
+  ["status",quote?.status,quote?.status==="valid"||(allowOmittedStatus&&statusOmitted)]
  ];
  const failures=identity.filter(([, ,matches])=>!matches);
  if(failures.length){
@@ -58,7 +61,10 @@ export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now()
   return result;
  }
  let plan;
- try {({plan}=selectedRatePlan(quote,ratePlanId));} catch {return fail("quote_rate_plan_unverified");}
+ // The selector requires a validity marker. Supply it only after the
+ // read-only fallback has passed the same future-expiry and identity checks.
+ const eligibleQuote=statusOmitted?{...quote,status:"valid"}:quote;
+ try {({plan}=selectedRatePlan(eligibleQuote,ratePlanId));} catch {return fail("quote_rate_plan_unverified");}
  // Website intake records the Booking Engine host payout. An invoice sum
  // measures a different amount and cannot substitute for that comparison.
  const money=plan.ratePlan?.money??plan.money?.money??plan.money;
