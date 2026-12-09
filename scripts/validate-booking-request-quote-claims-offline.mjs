@@ -7,11 +7,21 @@ import {createBookingRequestTransport} from "../booking-request-transport.mjs";
 const database=new DatabaseSync(":memory:");
 for(const migration of [
  "0001_booking_requests","0003_booking_request_guesty_quote_id",
- "0005_booking_request_idempotency","0006_booking_request_quote_claims","0006_booking_request_quote_claims"
+ "0005_booking_request_idempotency","0006_booking_request_quote_claims","0007_booking_request_deliveries","0007_booking_request_deliveries"
 ])database.exec(readFileSync("cloudflare/migrations/"+migration+".sql","utf8"));
-const db={prepare(sql){
+database.exec("PRAGMA foreign_keys=ON");
+const db={async batch(statements){
+ database.exec("BEGIN");
+ try {
+  for(const statement of statements) await statement.run();
+  database.exec("COMMIT");
+ } catch(error) {
+  database.exec("ROLLBACK");
+  throw error;
+ }
+},prepare(sql){
  const statement=database.prepare(sql);
- return {bind(...values){
+ return {first:async()=>statement.get(),bind(...values){
   return {first:async()=>statement.get(...values),run:async()=>statement.run(...values)};
  }};
 }};
@@ -34,9 +44,8 @@ globalThis.fetch=async(url,options)=>{
  assert.equal(options.method,"POST");
  assert.equal(options.headers.Authorization,"Bearer fixture");
  quotes++;
- if(quotes===1){
-  entered.resolve();
-  await release.promise;
+ if(quotes===1||quotes===3){
+  if(quotes===1){entered.resolve();await release.promise;}
   return Response.json({_id:"b".repeat(24),rates:{ratePlans:[{ratePlan:{money:{hostPayout:100,currency:"CAD"}}}]}});
  }
  throw Error("fixture simulates uncertain quote transport");
@@ -64,6 +73,12 @@ try{
  assert.equal(quotes,1);
  assert.equal(database.prepare("SELECT count(*) AS n FROM booking_requests").get().n,1);
 
+ const queued=database.prepare("SELECT request_id,channel,status FROM booking_request_deliveries ORDER BY channel").all()
+  .map(row=>({...row}));
+ assert.deepEqual(queued,[
+  {request_id:pending.requestId,channel:"guesty_inquiry",status:"pending"},
+  {request_id:pending.requestId,channel:"staff_email",status:"waiting_for_inquiry"}
+ ]);
  const uncertain={...draft,requestKey:"fixture_booking_claim_654321"};
  assert.equal((await request(uncertain)).status,503);
  const transport=createBookingRequestTransport({fetchImpl:async()=>request(uncertain)});
@@ -73,12 +88,26 @@ try{
  assert.ok(unresolved.requestId);
  assert.equal(quotes,2);
  assert.equal(database.prepare("SELECT count(*) AS n FROM booking_requests").get().n,1);
+ assert.equal(database.prepare("SELECT count(*) AS n FROM booking_request_deliveries").get().n,2);
+ database.exec(`CREATE TRIGGER fail_staff_delivery BEFORE INSERT ON booking_request_deliveries
+   WHEN NEW.channel='staff_email' BEGIN SELECT RAISE(ABORT,'fixture delivery insert failure'); END`);
+ const failed={...draft,requestKey:"fixture_booking_claim_failed1"};
+ assert.equal((await request(failed)).status,503);
+ assert.equal(database.prepare("SELECT count(*) AS n FROM booking_requests").get().n,1);
+ assert.equal(database.prepare("SELECT count(*) AS n FROM booking_request_deliveries").get().n,2);
+ assert.equal((await request(failed)).status,202);
+ assert.equal(quotes,3,"rollback must retain the quote claim without creating another quote");
+ database.exec("DROP TRIGGER fail_staff_delivery");
+ database.exec("DROP TABLE booking_request_deliveries");
+ assert.equal((await request({...draft,requestKey:"fixture_delivery_schema_missing"})).status,503);
+ assert.equal(quotes,3,"missing delivery schema must block before quote creation");
  const gone={...draft,requestKey:"fixture_booking_claim_987654"};
+ database.exec(readFileSync("cloudflare/migrations/0007_booking_request_deliveries.sql","utf8"));
  database.exec("DROP TABLE booking_request_quote_claims");
  assert.equal((await request(gone)).status,503);
- assert.equal(quotes,2,"missing migration must block before external calls");
+ assert.equal(quotes,3,"missing migration must block before external calls");
 }finally{
  release.resolve();
  globalThis.fetch=originalFetch;
 }
-console.log("PASS: SQLite claim admits one quote per key, preserves saved references, and blocks uncertain replays");
+console.log("PASS: SQLite claim admits one quote per key, preserves saved references, and blocks uncertain replays; intake and delivery work items commit atomically");

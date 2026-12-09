@@ -31,3 +31,9 @@ Use the website request ID to correlate both delivery records. Persist the intak
 5. Prove the full flow with fixtures for duplicate submissions, Guesty rejection or uncertainty, and email failure after Guesty succeeds. Then verify the actual Inbox and staff mailbox with one separately approved controlled inquiry before public enablement.
 
 The production messaging webhook remains a separate verification track. Its replacement, if Guesty confirms it is required, needs review of queue behavior and signing-secret cutover before any write.
+
+### Staged intake handoff
+
+Migration `0007` stages a durable delivery table. The public route now commits the request, one pending Guesty inquiry work item, and one staff email work item waiting for the inquiry in a single D1 batch. Work items contain request references only. The production booking gate is unchanged and no consumer runs from this change.
+
+The public route obtains a Booking Engine quote; the verified isolated inquiry used Guesty's Open API Reservations V3. Before connecting a sender, prove that the selected inquiry adapter accepts the website quote's contract, or align the website quote producer with the reviewed inquiry contract. Keep all existing scoped write approvals and reconciliation safeguards. Release the staff email work item only once the inquiry outcome and its reference are verified.

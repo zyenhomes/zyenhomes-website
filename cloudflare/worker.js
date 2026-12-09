@@ -993,6 +993,15 @@ if (url.pathname === "/api/public/quote/149-tyrolean") {
         // Migration 0006 serializes quote creation by request key. Keep the
         // claim if a quote or storage response is uncertain so a replay cannot
         // create another quote. The claim ID also identifies the saved request.
+        // Check the delivery schema before starting a chargeable quote request.
+        // Preparing the insert early also keeps the statements on the same binding.
+        const insertDeliveries=env.BOOKING_DB.prepare(
+          "INSERT INTO booking_request_deliveries (request_id,channel,status) " +
+          "VALUES (?,'guesty_inquiry','pending'), (?,'staff_email','waiting_for_inquiry')"
+        );
+        await env.BOOKING_DB.prepare(
+          "SELECT request_id,channel,status,external_reference FROM booking_request_deliveries LIMIT 0"
+        ).first();
         const requestId=crypto.randomUUID();
         const claim=await env.BOOKING_DB.prepare(
           "INSERT INTO booking_request_quote_claims (request_key,payload_fingerprint,request_id) VALUES (?,?,?) " +
@@ -1029,11 +1038,12 @@ if (url.pathname === "/api/public/quote/149-tyrolean") {
         const totalCents=Math.round(money.hostPayout*100);
         const consent=b.marketingConsent===true;
         try {
-          await env.BOOKING_DB.prepare(
+          const insertRequest=env.BOOKING_DB.prepare(
             "INSERT INTO booking_requests (request_id,property_id,guest_name,guest_email,guest_phone,check_in,check_out,guests,message,quote_total_cents,quote_currency,marketing_consent,marketing_consent_at,consent_text_version,guesty_quote_id,request_idempotency_key,request_payload_fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
           ).bind(requestId,propertyId,name,email,phone,checkIn,checkOut,guests,message,totalCents,"CAD",
             consent?1:0,consent?new Date().toISOString():null,consent?"v1":null,guestyQuoteId,
-            requestKey,payloadFingerprint).run();
+            requestKey,payloadFingerprint);
+          await env.BOOKING_DB.batch([insertRequest,insertDeliveries.bind(requestId,requestId)]);
         } catch {
           // Storage may have succeeded even when its response failed.
           const winner=await findSavedRequest();
