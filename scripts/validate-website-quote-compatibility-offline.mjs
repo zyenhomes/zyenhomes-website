@@ -12,7 +12,7 @@ const evidence={...quote,accountId:account,unitTypeId:listingId,checkInDateLocal
  checkOutDateLocalized:checkOut,guestsCount:6,status:"valid"};
 const env={GUESTY_EXPECTED_ACCOUNT_ID:account,GUESTY_CLIENT_ID:"engine-id",GUESTY_CLIENT_SECRET:"engine-secret",
  GUESTY_OPEN_API_CLIENT_ID:"open-id",GUESTY_OPEN_API_CLIENT_SECRET:"open-secret"};
-const urls=["https://open-api.guesty.com/oauth2/token","https://booking.guesty.com/oauth2/token",
+const urls=["https://booking.guesty.com/oauth2/token","https://open-api.guesty.com/oauth2/token",
  "https://booking.guesty.com/api/reservations/quotes",
  "https://open-api.guesty.com/v1/quotes/"+id+"?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false"];
 for(const [scenario,expected,calls] of [
@@ -20,8 +20,13 @@ for(const [scenario,expected,calls] of [
  ["no-approval",{verified:false,reason:"quote_check_approval_required"},0],
  ["invalid-date",{verified:false,reason:"quote_check_approval_required"},0],
  ["missing-config",{verified:false,reason:"quote_check_configuration_invalid"},0],
- ["open-auth",{verified:false,reason:"open_api_auth_failed"},1],
- ["booking-auth",{verified:false,reason:"booking_engine_auth_failed"},2],
+ ["open-auth",{verified:false,reason:"open_api_auth_failed"},2],
+ ["booking-auth",{verified:false,reason:"booking_engine_auth_rejected",httpStatus:401,oauthError:"invalid_client"},1],
+ ["booking-limit",{verified:false,reason:"booking_engine_auth_rejected",httpStatus:429,oauthError:undefined},1],
+ ["booking-timeout",{verified:false,reason:"booking_engine_auth_timeout"},1],
+ ["booking-transport",{verified:false,reason:"booking_engine_auth_transport"},1],
+ ["booking-invalid-json",{verified:false,reason:"booking_engine_auth_invalid_json"},1],
+ ["booking-missing-token",{verified:false,reason:"booking_engine_auth_missing_token"},1],
  ["quote-blocked",{verified:false,reason:"booking_engine_quote_unverified"},3],
  ["missing-evidence",{verified:false,reason:"booking_engine_quote_provenance_incomplete"},3],
  ["mismatch",{verified:false,reason:"quote_identity_unverified"},4]
@@ -35,9 +40,20 @@ for(const [scenario,expected,calls] of [
    assert.equal(opt.method,step===3?"GET":"POST");
    assert.equal(opt.redirect,"error");
    assert.ok(opt.signal instanceof AbortSignal);
-   if(step===0)return scenario==="open-auth"?new Response(null,{status:403}):
+   if(step===0){
+    const form=new URLSearchParams(opt.body);
+    assert.equal(form.get("scope"),"booking_engine:api");
+    assert.equal(form.get("client_id"),"engine-id");
+    if(scenario==="booking-auth")return Response.json({error:"invalid_client",error_description:"private"}, {status:401});
+    if(scenario==="booking-limit")return Response.json({error:"untrusted provider content"}, {status:429});
+    if(scenario==="booking-timeout")throw new DOMException("private", "TimeoutError");
+    if(scenario==="booking-transport")throw Error("private");
+    if(scenario==="booking-invalid-json")return new Response("private");
+    if(scenario==="booking-missing-token")return Response.json({});
+    return Response.json({access_token:"engine-token"});
+   }
+   if(step===1)return scenario==="open-auth"?new Response(null,{status:403}):
     Response.json({access_token:"open-token",expires_in:3600});
-   if(step===1)return scenario==="booking-auth"?new Response(null,{status:403}):Response.json({access_token:"engine-token"});
    if(step===2){
     assert.equal(opt.headers.Authorization,"Bearer engine-token");
     assert.deepEqual(JSON.parse(opt.body),{listingId,checkInDateLocalized:checkIn,checkOutDateLocalized:checkOut,guestsCount:6});
