@@ -15,8 +15,7 @@ export function bookingRequestQuoteProvenance(quote,selectedPlan) {
 
 // Verifies the Reservations V3 quote lookup shape. This prepares evidence
 // for review and does not create an inquiry or authorize writes.
-export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now()}={}) {
- const fail=reason=>({verified:false,reason});
+export function savedQuoteContext(record,now) {
  const id=record?.guesty_quote_id;
  const listing=lookupBookingRequestListing(record?.property_id);
  const ratePlanId=record?.guesty_quote_rate_plan_id;
@@ -25,7 +24,15 @@ export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now()
     !Number.isSafeInteger(record.quote_total_cents)||record.quote_total_cents<=0||
     record.quote_currency!=="CAD"||!Number.isFinite(now)||
     typeof expiresAt!=="string"||!(Date.parse(expiresAt)>now))
-  return fail("saved_quote_provenance_unverified");
+  return null;
+ return {id,listing,ratePlanId,expiresAt};
+}
+
+export function verifyWebsiteInquiryQuote({record,quote,accountId,now=Date.now()}={}) {
+ const fail=reason=>({verified:false,reason});
+ const context=savedQuoteContext(record,now);
+ if(!context)return fail("saved_quote_provenance_unverified");
+ const {id,listing,ratePlanId,expiresAt}=context;
  if(!accountId||quote?._id!==id||quote.accountId!==accountId||quote.unitTypeId!==listing||
     quote.checkInDateLocalized!==record.check_in||quote.checkOutDateLocalized!==record.check_out||
     quote.guestsCount!==record.guests||quote.expiresAt!==expiresAt||quote.status!=="valid")

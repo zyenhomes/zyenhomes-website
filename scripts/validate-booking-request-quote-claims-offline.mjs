@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import worker from "../cloudflare/worker.js";
+import {readWebsiteInquiryQuote} from "./read-website-inquiry-quote-readonly.mjs";
 import {verifyWebsiteInquiryQuote} from "../cloudflare/booking-request-quote-provenance.js";
 import {createBookingRequestTransport} from "../booking-request-transport.mjs";
 
@@ -92,6 +93,28 @@ try{
  ])assert.equal(verifyWebsiteInquiryQuote({record,quote:changed,accountId}).verified,false);
  assert.equal(verifyWebsiteInquiryQuote({record:{...record,guesty_quote_rate_plan_id:null},quote,accountId}).verified,false);
  assert.equal(verifyWebsiteInquiryQuote({record,quote,accountId,now:Date.parse(expiresAt)}).verified,false);
+ let reads=0;
+ const opts={record,accountId,token:"mock-open-api-token",transport:async(url,options)=>{
+  reads++;
+  assert.equal(url,"https://open-api.guesty.com/v1/quotes/"+quote._id+
+   "?includePaymentsTemplate=false&mergeAccommodationFarePriceComponents=false&applyGuestFacingMerges=false");
+  assert.equal(options.method,"GET");
+  assert.equal(options.redirect,"error");
+  assert.equal(options.body,undefined);
+  assert.equal(options.headers.Authorization,"Bearer mock-open-api-token");
+  return Response.json({results:quote});
+ }};
+ assert.deepEqual(await readWebsiteInquiryQuote(opts),{verified:true});
+ assert.equal(reads,1);
+ assert.deepEqual(await readWebsiteInquiryQuote({...opts,clock:()=>Date.parse(expiresAt)}),
+  {verified:false,reason:"saved_quote_provenance_unverified"});
+ assert.deepEqual(await readWebsiteInquiryQuote({...opts,token:null}),
+  {verified:false,reason:"quote_read_configuration_invalid"});
+ assert.equal(reads,1);
+ assert.deepEqual(await readWebsiteInquiryQuote({...opts,transport:async()=>new Response(null,{status:410})}),
+  {verified:false,reason:"quote_read_410"});
+ assert.deepEqual(await readWebsiteInquiryQuote({...opts,transport:async()=>Response.json({...quote,accountId:"d".repeat(24)})}),
+  {verified:false,reason:"quote_identity_unverified"});
  const queued=database.prepare("SELECT request_id,channel,status FROM booking_request_deliveries ORDER BY channel").all()
   .map(row=>({...row}));
  assert.deepEqual(queued,[
