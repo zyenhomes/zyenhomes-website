@@ -7,6 +7,7 @@ on:
       - 'cloudflare/wrangler.toml'
       - 'scripts/test-guesty-webhooks.mjs'
       - 'scripts/test-guesty-webhooks-extended.mjs'
+      - 'scripts/test-guesty-webhook-cutover.mjs'
       - 'scripts/test-guesty-d1-migration.py'
       - 'cloudflare/migrations/0002_guesty_message_events.sql'
       - '.github/workflows/validate-guesty-webhooks.yml'
@@ -22,5 +23,6 @@ jobs:
           node-version: '22'
       - run: node scripts/test-guesty-webhooks.mjs
       - run: node scripts/test-guesty-webhooks-extended.mjs
+      - run: node scripts/test-guesty-webhook-cutover.mjs
       - name: Validate D1 archive migration offline
         run: python3 scripts/test-guesty-d1-migration.py
