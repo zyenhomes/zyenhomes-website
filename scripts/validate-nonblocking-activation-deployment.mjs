@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {deploymentPlan,restorePlan,CANDIDATE,RESTORE,verifyRecovery} from "./controlled-activation-deployment.mjs";
+import {START,CUTOFF,BUILD_SHA} from "./controlled-activation-version-only.mjs";
+import {DB,FLAGS} from "./nonblocking-upload-preflight.mjs";
+import {authorizeOperation,changeTrafficOnce} from "./run-controlled-activation-operation.mjs";
+import {prepareNextVersion,verifyPriorExecutable,PRIOR,OLD_CUTOFF} from "./controlled-next-window.mjs";
+const now=Date.parse(START);
+assert.equal(CANDIDATE,"9f00fe90-596a-4764-858e-76f57c545f73");
+assert.equal(Date.parse(CUTOFF)-now,900000);
+assert.ok(now>Date.parse(OLD_CUTOFF));
+assert.equal(deploymentPlan({now,active:RESTORE,attemptCount:0}).candidate,CANDIDATE);
+for(const patch of [{now:now-1},{now:Date.parse(CUTOFF)-240000},{active:PRIOR},{attemptCount:1}])assert.throws(()=>deploymentPlan({now,active:RESTORE,attemptCount:0,...patch}));
+assert.equal(restorePlan({active:RESTORE}).alreadyRestored,true);
+assert.throws(()=>restorePlan({active:PRIOR}));
+const b=[{name:"ISOLATED_BOOKING_DB",type:"d1",id:DB},...Object.entries(FLAGS).map(([name,text])=>({name,type:"plain_text",text}))];
+verifyRecovery({id:RESTORE,resources:{bindings:b}},RESTORE);
+assert.throws(()=>verifyRecovery({id:RESTORE,resources:{bindings:[...b,{name:"OTHER",type:"d1",id:DB}]}},RESTORE));
+const workflow=readFileSync(new URL("../.github/workflows/create-isolated-flag-version.yml",import.meta.url),"utf8");
+for(const job of ["deploy_restricted_activation","execute_controlled_inquiry","upload_next_window","upload_restricted_activation_version","combined_controlled_inquiry","restore_restricted_activation"])assert.match(workflow,new RegExp(job+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
+const head="a".repeat(40),env={GITHUB_SHA:head,GITHUB_EVENT_NAME:"workflow_dispatch",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_RUN_ATTEMPT:"1",APPROVAL:"DEPLOY_ONE_RESTRICTED_ACTIVATION "+head+" "+CANDIDATE+" "+BUILD_SHA};
+assert.doesNotThrow(()=>authorizeOperation(env,head,"deploy",now));
+assert.throws(()=>authorizeOperation(env,head,"deploy",Date.parse(CUTOFF)));
+assert.throws(()=>authorizeOperation(env,head,"inquiry",now));
+let calls=0;
+const url="https://api.cloudflare.com/client/v4/accounts/"+"a".repeat(32)+"/workers/scripts/zyenhomes-guesty-auth-test-isolated2/deployments";
+const input={url,token:"mock",target:PRIOR,transport:async()=>{calls++;}};
+await assert.rejects(()=>changeTrafficOnce(input));assert.equal(calls,0);
+assert.throws(()=>verifyPriorExecutable({id:PRIOR,main_module:"wrong"}));
+assert.throws(()=>prepareNextVersion({now,active:RESTORE,attemptCount:0}));
+console.log("PASS: exact new candidate, fixed window and old candidate blocked; standalone deploy and inquiry disabled");
+
+const {authorizeNextUpload}=await import("./upload-next-controlled-window.mjs");
+const {authorizeCombined,sequence}=await import("./run-combined-controlled-inquiry.mjs");
+const uploadEnv={...env,APPROVAL:"UPLOAD_ONE_NEXT_WINDOW "+head+" "+BUILD_SHA};
+assert.doesNotThrow(()=>authorizeNextUpload(uploadEnv,head,now-60000));
+assert.throws(()=>authorizeNextUpload(uploadEnv,head,now));
+assert.throws(()=>authorizeNextUpload({...uploadEnv,GITHUB_RUN_ATTEMPT:"2"},head,now-60000));
+assert.throws(()=>authorizeCombined(env,head,now));
+// Historical execution remains disabled pending review.
+const combinedEnv={...env,APPROVAL:"RUN_ONE_INQUIRY_AND_RESTORE "+head+" "+CANDIDATE+" "+BUILD_SHA,CONTROLLED_INQUIRY_TOKEN:"a".repeat(64)};
+assert.doesNotThrow(()=>authorizeCombined(combinedEnv,head,now));
+assert.throws(()=>authorizeCombined(combinedEnv,head,now-1),/activation_not_started/);
+assert.throws(()=>authorizeCombined({...combinedEnv,CONTROLLED_INQUIRY_TOKEN:"bad"},head,now),/controlled_inquiry_token_missing_or_invalid_format/);
+for(const patch of [{GITHUB_RUN_ATTEMPT:"2"},{CONTROLLED_INQUIRY_TOKEN:"bad"},{APPROVAL:combinedEnv.APPROVAL.replace(CANDIDATE,PRIOR)}])assert.throws(()=>authorizeCombined({...combinedEnv,...patch},head,now));
+assert.throws(()=>authorizeCombined(combinedEnv,head,Date.parse(CUTOFF)-420000));
+await assert.rejects(()=>sequence(async op=>{if(op==="restore")throw Error("mock");}),/RESTORATION_NOT_VERIFIED/);
+for(const failure of [null,"deploy","inquiry"]){const order=[];const run=async op=>{order.push(op);if(op===failure)throw Error("mock_failure");};if(failure)await assert.rejects(()=>sequence(run));else await sequence(run);assert.deepEqual(order,failure==="deploy"?["deploy","restore"]:["deploy","inquiry","restore"]);}
+console.log("PASS: version-only authorization and combined finally restoration on success or failure");
+
+const {waitRuntime}=await import("./controlled-runtime-probe.mjs");
+let probes=0;const root="https://example.invalid";const probeTransport=async(url,o)=>{assert.equal(o.method,"GET");probes++;if(probes===1)return {status:200,json:async()=>({mode:"controlled_release",liveWritesEnabled:true,databaseWritesEnabled:true})};if(url===root+"/")return {status:200,json:async()=>({mode:"isolated_candidate",liveWritesEnabled:false,databaseWritesEnabled:false})};return {status:403,json:async()=>({code:"ISOLATED_WRITES_DISABLED"})};};
+await waitRuntime({root,mode:"isolated_candidate",transport:probeTransport,sleep:async()=>{},report:()=>{}});assert.equal(probes,3);
+await assert.rejects(()=>waitRuntime({root,mode:"controlled_release",token:"mock",transport:async(url,o)=>{assert.equal(o.method,"GET");return url===root+"/"?{status:200,json:async()=>({mode:"controlled_release",liveWritesEnabled:true,databaseWritesEnabled:true})}:{status:401};},report:()=>{}}),/worker_authentication_mismatch/);
+console.log("PASS: bounded read-only propagation and authentication diagnostics");
+
+for(const name of ["deploy_isolated","restore_disabled"])assert.match(workflow,new RegExp(name+":\\s*#[^\\n]*\\n\\s*if: \\$\\{\\{ false \\}\\}"));
+assert.ok(workflow.includes("BUILD_CORRECTED_RESTRICTED_BUNDLE"));
+assert.ok(workflow.includes("ca411bbba3ad34d1dcc1730eaf439caf1d5b89e7"));
+let retry=0;await waitRuntime({root,mode:"isolated_candidate",transport:async(url,o)=>{assert.equal(o.method,"GET");if(url===root+"/")return {status:200,json:async()=>({mode:"isolated_candidate",liveWritesEnabled:false,databaseWritesEnabled:false})};if(++retry===1)throw Error("transient");return {status:403,json:async()=>({code:"ISOLATED_WRITES_DISABLED"})};},sleep:async()=>{},report:()=>{}});assert.equal(retry,2);
+await assert.rejects(()=>sequence(async op=>{if(op==="inquiry")throw Error("a".repeat(64));}),/unclassified_failure/);
+console.log("PASS: corrected build pinned; obsolete mutation gates disabled; diagnostic redaction");

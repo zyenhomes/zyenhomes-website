@@ -1,22 +1,26 @@
 # Guesty messaging subscription activation plan
 
-## Target
-- Endpoint: `https://zyenhomes-booking-api.brendan-nguyen-90f.workers.dev/api/webhooks/guesty/messages`
-- Events: `reservation.messageReceived`, `reservation.messageSent`
-- Existing subscriptions verified: 0 (read-only Open API test).
-- Existing receiver: requires a Svix signing secret (`whsec_`), D1 binding and `GUESTY_WEBHOOKS_ENABLED=true`.
+- Existing endpoint: `ep_3LbQr13E2fKSxBugKJSxLq7Yb7p` → `https://zyenhomes-booking-api.brendan-nguyen-90f.workers.dev/api/webhooks/guesty/messages`.
+- Subscribed events: `reservation.messageReceived`, `reservation.messageSent`.
+- The production receiver is enabled, but the Guesty endpoint is disabled. Booking requests remain disabled. See [the rollout review](guesty-webhook-enabled-rollout-gates.md) for version evidence and blockers.
 
-## Pre-activation gates
-1. Confirm the production D1 archive migration is applied, the table exists, and booking submissions remain disabled.
-2. Confirm production receiver remains disabled and its signature verification tests pass.
-3. Verify Guesty subscription creation and secret retrieval use the same exact destination URL.
-4. Prepare a secure method to transfer the per-endpoint Guesty signing secret into the Cloudflare Worker as `GUESTY_WEBHOOK_SECRET` without exposing it in GitHub logs, issues, or chat. Do not put it in a repository file.
-5. Arrange a short activation window. Guesty may send events immediately after subscription creation; disabled receiver returns 503 and Guesty retries. Avoid creating the subscription before the signing-secret transfer path is ready.
-6. Use an explicitly approved workflow to create the subscription once, guard against duplicates using GET /v1/webhooks, retrieve the signing secret, and configure Cloudflare. Treat a partial failure as requiring manual recovery; never blindly retry POST.
-7. After enabling the receiver, send one controlled Guesty test message, verify signature validation and exactly one archived D1 row; confirm incoming and outgoing event handling.
-8. Add Gmail archiving separately with authorization and privacy controls; D1 archiving alone does not send email.
+Review [replacement and rollback](guesty-webhook-replacement-and-rollback.md) before any activation decision. Guesty has given conflicting guidance on in-place reactivation and replacement.
 
-## Restrictions
-- No subscription creation, secret retrieval, Cloudflare writes, Worker deployments, or booking API changes in this PR.
-- Never print OAuth access tokens, client secrets, Svix secrets, guest message bodies or guest identifiers.
-- No automatic activation on merge.
+## Controlled outbound test
+
+1. Resolve the supported cutover and replay behavior first. After separately authorized activation, verify that the intended subscription is enabled and points to the reviewed receiver.
+2. Check that the reviewed Worker serves 100% of traffic with the receiver enabled and booking requests disabled. Confirm a read-only query against the Worker-bound archive is available.
+3. When the send is authorized, use the existing 109 Plater Zyen Test inquiry `6b182317349b18b97bf09bb0`. Pick a unique marker and confirm its scoped archive count is zero before sending one outbound test message. Record the send time and event ID from the matching Guesty delivery, with no guest message content in the review.
+4. Use a read-only query scoped to the reservation, event type, send time, and marker. Substitute only the reviewed UTC timestamp and marker. Compare the returned identifiers to the matching delivery and require exactly one row.
+
+```sql
+SELECT svix_id, guesty_event_id, received_at
+FROM guesty_message_events
+WHERE reservation_id = '6b182317349b18b97bf09bb0'
+  AND event_type = 'reservation.messageSent'
+  AND datetime(received_at) >= datetime('<send-time-utc>')
+  AND instr(payload_json, '<unique-test-marker>') > 0
+LIMIT 2
+```
+
+An absent or ambiguous delivery or archive row calls for reconciliation without a second send. Replay, additional event types, and booking activation are separate decisions.

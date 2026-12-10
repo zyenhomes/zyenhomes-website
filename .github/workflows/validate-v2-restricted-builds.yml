@@ -1,0 +1,192 @@
+name: Validate V2 restricted Worker builds (offline)
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - 'cloudflare/**'
+      - 'scripts/**'
+      - '.github/workflows/validate-v2-restricted-builds.yml'
+  push:
+    branches: ['fast-track/nonblocking-inquiry']
+    paths:
+      - '.github/workflows/validate-v2-restricted-builds.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned local build tool
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/v2-toolchain"
+          printf '%s\n' '{"name":"v2-toolchain","version":"1.0.0","private":true}' > "$RUNNER_TEMP/v2-toolchain/package.json"
+          npm install --prefix "$RUNNER_TEMP/v2-toolchain" --ignore-scripts --no-save --no-package-lock wrangler@4.169.1
+          test "$(node -p 'require(process.argv[1]).version' "$RUNNER_TEMP/v2-toolchain/node_modules/wrangler/package.json")" = 4.169.1
+      - name: Dry-run both restricted Worker artifacts
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          for mode in registration inquiry; do
+            node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/v2-$mode" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" "$mode"
+          done
+      - name: Build and verify repeatable Worker OAuth inquiry artifact
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          for suffix in first second; do
+            node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/v2-worker-oauth-$suffix" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" inquiry-worker-oauth
+          done
+          node --input-type=module - "$RUNNER_TEMP" "$head" <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { join } from "node:path";
+          const [, , directory, head] = process.argv;
+          const receipt = path => JSON.parse(readFileSync(join(directory, path, "build-receipt.json")));
+          const first = receipt("v2-worker-oauth-first");
+          const second = receipt("v2-worker-oauth-second");
+          assert.deepEqual(first, second);
+          assert.equal(first.head, head);
+          assert.equal(first.mode, "inquiry-worker-oauth");
+          assert.equal(first.flags.GUESTY_V2_AUTH_MODE, "worker_oauth");
+          assert.equal(first.hashes["cloudflare/guesty-v2-ephemeral-auth.js"], undefined);
+          assert.equal(first.uploadAuthorized, false);
+          assert.equal(first.deployAuthorized, false);
+          assert.match(first.checksum, /^[a-f0-9]{64}$/);
+          assert.ok(Number.isSafeInteger(first.byteLength) && first.byteLength > 0);
+          console.log(JSON.stringify({ head, workerOAuth: true, checksum: first.checksum,
+            byteLength: first.byteLength, uploadAuthorized: false, deployAuthorized: false }));
+          NODE
+      - name: Build and verify repeatable fresh quote Worker OAuth inquiry artifact
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          for suffix in first second; do
+            node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/fresh-worker-oauth-$suffix" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" fresh-inquiry-worker-oauth
+          done
+          node --input-type=module - "$RUNNER_TEMP" "$head" <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { join } from "node:path";
+          import {VERIFIED_FRESH_QUOTE} from "./scripts/controlled-booking-identity.mjs";
+          import {CONTROLLED_REQUEST_ID,FRESH_BOOKING_QUOTE_TEST_KEY} from "./scripts/controlled-booking-record.mjs";
+          const [, , directory, head] = process.argv;
+          const receipt = path => JSON.parse(readFileSync(join(directory, path, "build-receipt.json")));
+          const first = receipt("fresh-worker-oauth-first");
+          const second = receipt("fresh-worker-oauth-second");
+          assert.deepEqual(first, second);
+          assert.equal(first.head, head);
+          assert.equal(first.mode, "fresh-inquiry-worker-oauth");
+          assert.equal(first.flags.GUESTY_V2_AUTH_MODE, "worker_oauth");
+          assert.equal(first.hashes["cloudflare/guesty-v2-ephemeral-auth.js"], undefined);
+          const overlay = await import("data:text/javascript;base64," + readFileSync(join(directory,
+            "fresh-worker-oauth-first", "overlay", "scripts__v2-inquiry-identity.mjs")).toString("base64"));
+          assert.deepEqual(overlay.V2_ID, {...VERIFIED_FRESH_QUOTE,requestId:CONTROLLED_REQUEST_ID,testKey:FRESH_BOOKING_QUOTE_TEST_KEY});
+          assert.equal(first.flags.GUESTY_CONTROLLED_V2_QUOTE_ID, VERIFIED_FRESH_QUOTE.quoteId);
+          assert.ok(Date.parse(first.flags.GUESTY_CONTROLLED_EXECUTION_DEADLINE) <= Date.parse(VERIFIED_FRESH_QUOTE.expiresAt));
+          assert.equal(first.uploadAuthorized, false);
+          assert.equal(first.deployAuthorized, false);
+          assert.match(first.checksum, /^[a-f0-9]{64}$/);
+          assert.ok(Number.isSafeInteger(first.byteLength) && first.byteLength > 0);
+          console.log(JSON.stringify({ head, workerOAuth: true, checksum: first.checksum,
+            byteLength: first.byteLength, uploadAuthorized: false, deployAuthorized: false }));
+          NODE
+      - name: Rehearse fresh inquiry invocation and rollback with mocked services
+        run: node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/fresh-worker-oauth-first"
+      - name: Check exact fresh inquiry approval without credentials or service calls
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import {authorizeFreshControlledInquiry,executeFreshControlledInquiry} from "./scripts/execute-fresh-controlled-inquiry.mjs";
+          import {VERIFIED_FRESH_QUOTE as quote} from "./scripts/controlled-booking-identity.mjs";
+          const head="a".repeat(40), checksum="b".repeat(64), cutoff=quote.expiresAt;
+          const start=new Date(Date.parse(cutoff)-900000).toISOString(), now=Date.parse(start)-60000;
+          const env={GITHUB_SHA:head,GITHUB_REPOSITORY:"zyenhomes/zyenhomes-website",
+            GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_EVENT_NAME:"workflow_dispatch",
+            GITHUB_RUN_ID:"123",GITHUB_RUN_ATTEMPT:"1",
+            APPROVAL:["RUN_ONE_FRESH_CONTROLLED_INQUIRY",head,quote.quoteId,checksum,start,cutoff].join(" ")};
+          assert.equal(authorizeFreshControlledInquiry({env,head,now}).checksum,checksum);
+          for (const invalid of [{GITHUB_RUN_ATTEMPT:"2"},{GITHUB_REF:"refs/heads/main"},
+              {APPROVAL:env.APPROVAL.replace(quote.quoteId,"0".repeat(24))}]) {
+            await assert.rejects(()=>executeFreshControlledInquiry({env:{...env,...invalid},head,
+              clock:()=>now,transport:()=>assert.fail("unexpected request")}),/fresh_inquiry_workflow_approval_invalid/);
+          }
+          NODE
+      - name: Check the single-use GitHub claim and closed-gate anchor offline
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import {claimFreshInquiry} from "./scripts/claim-fresh-controlled-inquiry.mjs";
+          const anchor="a".repeat(40), head="b".repeat(40), staged="c".repeat(40), tree="d".repeat(40);
+          const quoteId="6b11c1eaaa42b330d5b16985", tag="refs/tags/isolated-fresh-inquiry-"+quoteId;
+          const calls=[];
+          let status=201, closed=true;
+          const request=async(url,options)=>{
+            const path=new URL(url).pathname;
+            calls.push(options.method);
+            const data=path.endsWith("/ref/heads/fast-track/nonblocking-inquiry")
+              ? {ref:"refs/heads/fast-track/nonblocking-inquiry",object:{sha:anchor,type:"commit"}}
+              : path.endsWith(anchor) ? {sha:anchor,parents:[{sha:head}],tree:{sha:closed?tree:head}}
+              : path.endsWith(head) ? {sha:head,parents:[{sha:staged}]}
+              : {sha:staged,tree:{sha:tree}};
+            if(options.method==="GET")return {status:200,json:async()=>data};
+            assert.deepEqual(JSON.parse(options.body),{ref:tag,sha:anchor});
+            return {status,json:async()=>({ref:tag,object:{sha:anchor,type:"commit"}})};
+          };
+          assert.deepEqual(await claimFreshInquiry({head,quoteId,request}),{tag,anchor,executionCommit:head});
+          assert.deepEqual(calls,["GET","GET","GET","GET","POST"]);
+          for(const rejected of [403,409,422]){
+            status=rejected;
+            calls.length=0;
+            await assert.rejects(()=>claimFreshInquiry({head,quoteId,request}),
+              {message:"fresh_inquiry_claim_http_"+rejected+"_do_not_retry"});
+            assert.equal(calls.filter(method=>method==="POST").length,1);
+          }
+          closed=false;
+          calls.length=0;
+          await assert.rejects(()=>claimFreshInquiry({head,quoteId,request}),/fresh_inquiry_claim_anchor_invalid/);
+          assert.ok(calls.every(method=>method==="GET"));
+          console.log("PASS: exact closed-gate commit and one quote-scoped claim request");
+          NODE
+      - name: Check sanitized inquiry failure diagnostics offline
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import {freshInquiryFailureCode as code} from "./scripts/execute-fresh-controlled-inquiry.mjs";
+          for(const observed of ["v2_handoff_privacy_unverified:observability,logs,invocation_logs",
+            "activation_release_plan_invalid","v2_version_receipt_invalid",
+            "v2_cf_http_failure:deployment_read:403:10000","fresh_inquiry_claim_http_403_do_not_retry"])
+            assert.equal(code(new Error(observed)),observed);
+          for(const secret of ["Bearer do-not-log-this","v2_handoff_privacy_unverified:test@example.invalid",
+            "v2_cf_http_failure:deployment_read:403:private data","v2_handoff_privacy_unverified:"])
+            assert.equal(code(new Error(secret)),"fresh_inquiry_workflow_failed");
+          console.log("PASS: exact allowlisted privacy checks and sanitized HTTP failure codes");
+          NODE
+      - name: Build and rehearse the pinned 109 Plater inquiry offline
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          head="$(git rev-parse HEAD)"
+          for suffix in first second; do
+            node scripts/build-v2-local.mjs build "$PWD" "$RUNNER_TEMP/plater-$suffix" "$head" "$RUNNER_TEMP/v2-toolchain/node_modules/.bin/wrangler" plater-inquiry-worker-oauth
+          done
+          cmp "$RUNNER_TEMP/plater-first/build-receipt.json" "$RUNNER_TEMP/plater-second/build-receipt.json"
+          node scripts/validate-fresh-inquiry-sequence.mjs "$RUNNER_TEMP/plater-first"
+          node scripts/validate-plater-inquiry-bundle-offline.mjs "$RUNNER_TEMP/plater-first"
