@@ -54,5 +54,45 @@ await expect(event(oldKey, "delivery-old-rollback", "event-old-rollback"), env(o
 await expect(event(oldKey, "delivery-old-repeat", "event-new-1"), env(oldKey), 200, 3);
 await expect(event(oldKey, "delivery-disabled", "event-disabled"),
   { ...env(oldKey), GUESTY_WEBHOOKS_ENABLED: "false" }, 503, 3);
+// Rehearse the operator's sequence with fake lifecycle operations and the
+ // real receiver above. No fixture action contacts a provider.
+for (const failure of ["none", "delete-uncertain", "create-uncertain", "secret-unavailable", "promotion-uncertain"]) {
+  const steps = [];
+  let activeKey = oldKey;
+  let subscribed = false;
+  let before = count();
+  async function simulatedStep(name, action) {
+    steps.push(name);
+    action?.();
+    return failure !== name;
+  }
+  if (await simulatedStep("delete-uncertain")) {
+    // The old subscription was disabled and there is no subscription here.
+    assert.equal(subscribed, false);
+    if (await simulatedStep("create-uncertain", () => { subscribed = true; })) {
+      await expect(event(newKey, "early-" + failure, "early-" + failure), env(activeKey), 401, before);
+      if (await simulatedStep("secret-unavailable") &&
+          await simulatedStep("promotion-uncertain", () => { activeKey = newKey; })) {
+        await expect(event(newKey, "early-" + failure, "early-" + failure), env(activeKey), 200, ++before);
+        await expect(event(newKey, "early-" + failure, "early-" + failure), env(activeKey), 200, before);
+        // A rollback with the replacement still active would reject its traffic.
+        assert.equal(subscribed, true);
+        steps.push("confirm-delivery-stopped");
+        subscribed = false;
+        steps.push("restore-previous-version");
+        activeKey = oldKey;
+        assert.equal(count(), before);
+        assert.deepEqual(activeKey, oldKey);
+      }
+    }
+  }
+
+  const sequence = ["delete-uncertain", "create-uncertain", "secret-unavailable", "promotion-uncertain"];
+  const expected = failure === "none"
+    ? [...sequence, "confirm-delivery-stopped", "restore-previous-version"]
+    : sequence.slice(0, sequence.indexOf(failure) + 1);
+  assert.deepEqual(steps, expected, "stop after uncertainty and make no duplicate mutation");
+}
+
 archive.close();
 console.log("PASS: signing-secret handoff, archive uniqueness, storage failure, rollback, and disabled receiver");
