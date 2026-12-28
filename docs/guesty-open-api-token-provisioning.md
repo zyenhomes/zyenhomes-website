@@ -34,3 +34,7 @@ Status: DRAFT. This document neither requests a token nor writes GitHub secrets 
 - No token, signing secret, response body, or sensitive header appears in stdout, stderr, artifacts, or workflow inputs.
 - Distinct authorization is enforced for Guesty token creation, Cloudflare version creation, and deployment.
 - Version-only installation must leave the active Worker unchanged and all booking bindings preserved.
+
+## Standalone quote diagnostic investigation
+
+Repository review at 445e7b0: production worker.js caches a Booking Engine token in memory and optional KV under guesty_booking_token; it cannot be used for Open API. The controlled runtime stores a token promise only inside each invocation, and the quote creation job does not persist its token. The existing signing-secret installer accepts GUESTY_OPEN_API_ACCESS_TOKEN and GUESTY_OPEN_API_TOKEN_EXPIRES_AT (Unix milliseconds), but no actual populated pair has been verified. The disabled standalone diagnostic now accepts either that pair or the dedicated diagnostic pair with canonical ISO expiry, requires exactly one complete valid pair and at least five minutes of remaining lifetime, and never falls back to token creation. No live secret metadata or values were fetched. No persistent Open API cache is established by this change. If neither pair exists, stop and obtain separate authorization for any new token request; no production cache access or secret changes are authorized.

@@ -1,0 +1,9 @@
+name = "zyenhomes-guesty-auth-test-isolated2"
+main = "guesty-isolated-oauth-probe-worker.js"
+compatibility_date = "2026-10-24"
+workers_dev = false
+preview_urls = false
+
+[vars]
+GUESTY_OPEN_API_AUTH_ENABLED = "false"
+GUESTY_OPEN_API_AUTH_DIAGNOSTIC_ENABLED = "false"

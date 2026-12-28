@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import {classifySettings,diagnosePrivacy} from "./diagnose-v2-privacy.mjs";
+const safe={observability:{enabled:false,logs:{enabled:false,invocation_logs:false},traces:{enabled:false}},logpush:false,tail_consumers:[]};
+assert.equal(classifySettings(safe).strictPass,true);
+assert.equal(classifySettings({observability:{enabled:true,logs:null},tail_consumers:null}).logs_shape,"null");
+assert.equal(classifySettings({}).observability,"omitted");
+assert.equal(classifySettings({tail_consumers:[{service:"PRIVATE"}]}).tail_consumers,"nonempty");
+assert.equal(classifySettings({logpush:"false"}).logpush,"malformed");
+const head="a".repeat(40),env={GITHUB_SHA:head,GITHUB_REPOSITORY:"zyenhomes/zyenhomes-website",GITHUB_REF:"refs/heads/fast-track/nonblocking-inquiry",GITHUB_EVENT_NAME:"workflow_dispatch",APPROVAL:"DIAGNOSE_V2_PRIVACY "+head,CLOUDFLARE_ACCOUNT_ID:"b".repeat(32),CLOUDFLARE_ISOLATED_UPLOAD_TOKEN:"secret"};
+let calls=[];const transport=async(url,o)=>{assert.equal(o.method,"GET");assert.equal(o.redirect,"error");calls.push(url);return {ok:true,status:200,json:async()=>({success:true,result:{...safe,bindings:[{secret:"PRIVATE"}],tail_consumers:[{service:"PRIVATE"}]}})}};
+const result=await diagnosePrivacy({env,head,transport});assert.equal(calls.length,2);assert.ok(calls[0].endsWith("/script-settings"));assert.ok(calls[1].endsWith("/settings"));assert.equal(result.script_settings.settings.strictPass,false);assert.ok(!JSON.stringify(result).includes("PRIVATE"));assert.ok(!JSON.stringify(result).includes("secret"));await assert.rejects(()=>diagnosePrivacy({env:{...env,APPROVAL:"wrong"},head,transport}));assert.equal(calls.length,2);
+console.log("PASS: exact isolated GET-only endpoints, classified settings, secret-free output, fail-closed privacy unchanged");

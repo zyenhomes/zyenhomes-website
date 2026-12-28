@@ -181,8 +181,14 @@
   const form=document.createElement("form");
   form.hidden=true;form.style.cssText="display:none;margin-top:16px;padding:16px;background:white;border:1px solid #dce6e1;border-radius:10px";
   form.innerHTML='<h3 style="margin:0 0 12px;color:#153e35">Booking request details</h3><label style="display:block;margin-bottom:10px">Full name <input name="fullName" autocomplete="name" required maxlength="100" style="display:block;width:100%;box-sizing:border-box;padding:10px"></label><label style="display:block;margin-bottom:10px">Email <input type="email" name="email" autocomplete="email" required maxlength="150" style="display:block;width:100%;box-sizing:border-box;padding:10px"></label><label style="display:block;margin-bottom:10px">Phone <input type="tel" name="phone" autocomplete="tel" required maxlength="40" style="display:block;width:100%;box-sizing:border-box;padding:10px"></label><label style="display:block;margin-bottom:10px">Message (optional) <textarea name="message" maxlength="1000" rows="3" style="display:block;width:100%;box-sizing:border-box;padding:10px"></textarea></label><p style="font-size:13px">Submitting opens your email application with these details. You must send the email to complete the request. No reservation or payment is created.</p><button class="zy-button" type="submit">Prepare booking request email</button>';
+  const submissionStatus=document.createElement("p");
+  submissionStatus.setAttribute("role","status");
+  form.append(submissionStatus);
+  const submitButton=form.querySelector('button[type="submit"]');
   section.append(form);
   let quotedTotal=null;
+  let bookingBridge;
+  let submitting=false;
   function clearQuote(){
     quotedTotal=null;inquiry.hidden=true;inquiry.style.display="none";
     form.hidden=true;form.style.display="none";
@@ -194,12 +200,10 @@
     const nameField=form.querySelector('input[name="fullName"]');
     if(nameField) nameField.focus({preventScroll:true});
   };
-  form.onsubmit=event=>{
+  form.onsubmit=async event=>{
     event.preventDefault();
-    if(!quotedTotal || !form.reportValidity())return;
+    if(submitting || !quotedTotal || !form.reportValidity())return;
     const data=new FormData(form);
-    // Prepare the API bridge only while explicitly hard-disabled.
-    // It cannot send requests; the established email workflow remains active.
     const apiDraft={
       propertyId:propertyId,
       name:String(data.get("fullName")||""),
@@ -208,11 +212,6 @@
       checkIn,checkOut,guests:Number(fields.Guests.value),
       message:String(data.get("message")||""),marketingConsent:false
     };
-    // Deliberately no fetch/transport: the bridge's hard-disabled result
-    // is used only as a local integration checkpoint.
-    void import("./booking-form-api-bridge.mjs")
-      .then(({createBookingFormApiBridge})=>createBookingFormApiBridge().submit(apiDraft))
-      .catch(()=>{ /* Email submission is independent of the disabled bridge. */ });
     const id=typeof propertyId==="string"?propertyId:"116-tyrolean";
     const propertyName=window.ZYEN_PROPERTIES?.find(p=>p.id===id)?.name || "Vacation rental";
     const lines=["Hello Zyen Homes,","I would like to request a booking.","",
@@ -222,7 +221,26 @@
       "Phone: "+data.get("phone"),"Message: "+(data.get("message")||""),"",
       "Please confirm availability and next steps."];
     const href="mailto:info@zyenhomes.com?subject="+encodeURIComponent("Booking inquiry: "+propertyName)+"&body="+encodeURIComponent(lines.join("\n"));
-    window.location.href=href;
+    const openEmail=()=>{window.location.href=href;};
+    submitting=true;
+    submitButton.disabled=true;
+    submissionStatus.textContent="";
+    try {
+      const api=await import("./booking-form-api-bridge.mjs").catch(()=>null);
+      if(!api){openEmail();return;}
+      bookingBridge??=api.createBookingFormApiBridge();
+      const outcome=await api.submitBookingForm({bridge:bookingBridge,input:apiDraft,openEmail});
+      if(outcome.submitted){
+        submissionStatus.textContent="Request received. Reference: "+outcome.requestId+". This is an inquiry pending confirmation.";
+      }else if(outcome.reason!=="email_draft_opened"){
+        submissionStatus.textContent=outcome.requestId
+          ?"We could not verify receipt. Contact info@zyenhomes.com with reference "+outcome.requestId+"."
+          :"We could not verify receipt. Contact info@zyenhomes.com before submitting again.";
+      }
+    } finally {
+      submitting=false;
+      submitButton.disabled=false;
+    }
   };
   fields.Guests.addEventListener("change",()=>{clearQuote();result.textContent="";});
   check.onclick=async()=>{

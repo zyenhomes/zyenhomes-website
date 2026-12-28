@@ -9,12 +9,14 @@ assert.deepEqual(await bridge.submit(input),{submitted:false,reason:"booking_for
 assert.deepEqual(await bridge.submit(input),{submitted:false,reason:"booking_form_api_disabled"});
 assert.equal(calls,0);
 const code=readFileSync("booking-form-api-bridge.mjs","utf8");
-assert.match(code,/createBookingRequestTransport\(\{fetchImpl\}\)/);
+const transportCall = /createBookingRequestTransport\(\{fetchImpl:\s*fetchImpl\s*\?\?\s*globalThis\.fetch\}\)/;
+assert.match(code,transportCall);
 assert.match(code,/if \(BOOKING_FORM_API_SUBMISSION_ENABLED !== true\)/);
-assert.ok(code.indexOf("BOOKING_FORM_API_SUBMISSION_ENABLED !== true")<code.indexOf("createBookingRequestTransport({fetchImpl})"));
+assert.ok(code.indexOf("BOOKING_FORM_API_SUBMISSION_ENABLED !== true")<code.search(transportCall));
 for(const file of ["zyen-connected-calendar.js","zyen-116-calendar-pilot.js"]){
  const html=readFileSync(file,"utf8");
- assert.match(html,/createBookingFormApiBridge\(\)\.submit\(apiDraft\)/);
+ assert.match(html,/bookingBridge\s*\?\?=\s*api\.createBookingFormApiBridge\(\)/);
+ assert.match(html,/api\.submitBookingForm\(\{bridge:bookingBridge,input:apiDraft,openEmail\}\)/);
  assert.match(html,/mailto:info@zyenhomes\.com/);
  assert.doesNotMatch(html,/fetch\([^\n]*\/api\/public\/booking-request/);
 }

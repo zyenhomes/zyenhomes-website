@@ -1,28 +1,23 @@
-# Guesty webhook receiver activation — protected rollout gates
+# Guesty webhook receiver activation and launch gates
 
-**PREPARATION ONLY. No production writes are implemented by this PR.**
+## Verified production state
 
-## Current state
-- Live Worker: `zyenhomes-booking-api`; last independently confirmed signing-secret version prefix `f7f21644`.
-- `GUESTY_WEBHOOKS_ENABLED=false`; `BOOKING_REQUESTS_ENABLED=false`.
-- Guesty messaging subscription is live, but receiver responds 503; failed deliveries require later review/replay.
-- Production D1 `guesty_message_events` table exists; synthetic signature/idempotency tests passed.
-- Preserve the current exact active version UUID as rollback baseline.
+- [Promotion run 48185164596](https://github.com/zyenhomes/zyenhomes-website/actions/runs/48185164596) verified that `zyenhomes-booking-api` version `e843554a-3d79-4298-8ddc-bbef21c31c53` serves 100% of traffic, `GUESTY_WEBHOOKS_ENABLED=true`, and `BOOKING_REQUESTS_ENABLED=false`.
+- The upload, promotion, and rollback workflow gates are closed on main at `3b6a2f994be81e8381657b24ab5cdc4d83d9c3aa`. PR #214 remains open. The designated rollback version is `4a996889-13c9-4e63-bf73-c8a963534217`.
+- Guesty's separate endpoint `ep_3LbQr13E2fKSxBugKJSxLq7Yb7p` is disabled in the portal. It subscribes to both message events and points to the production receiver. The portal's Enable Endpoint control is unavailable to the current user.
+- The production Worker binds `BOOKING_DB` to `zyenhomes-booking-requests`. A scoped `SELECT` confirmed the production archive table and verification columns are available.
 
-## Pre-activation gates (all mandatory)
-1. Independently re-read the current active version UUID and its 100% traffic allocation.
-2. Verify current script hash, runtime settings, binding names, exposed targets, signing-secret presence, and disabled booking flag.
-3. Verify Cloudflare supports creating a **new undeployed version** by changing only the webhook flag while preserving existing secret bindings. A regular `wrangler deploy` is **not acceptable**; do not accidentally replace or remove the signing secret. Confirm CLI/API syntax and permissions against documentation and a disposable Worker before writing production.
-4. Prepare a candidate with `GUESTY_WEBHOOKS_ENABLED=true`, `BOOKING_REQUESTS_ENABLED=false`; compare exact script hash and all available bindings to baseline, permitting only the intended flag change. Verify signing-secret binding remains present without reading its value.
-5. Before creating any candidate, request **separate explicit user approval** for the production version-creation write.
-6. Candidate creation must **not deploy** or route traffic. Identify the exact immutable candidate UUID. Never select latest implicitly.
-7. Before promotion, independently verify candidate identity, disabled booking submissions, D1/KV/rate-limiter bindings, and expected active baseline. Request **another explicit user approval** to promote this candidate. Use existing protected `deploy-reviewed-guesty-version.yml` only after its preflight assumptions are updated for a deliberately enabled webhook flag.
-8. Post-promotion: verify exact traffic allocation, 503 booking-submission gate, pricing regression, signature rejection for unsigned synthetic requests, and successful *authorized* signed event archival with deduplication. Do not send live test messages without separate approval.
-9. If any check fails, stop. A rollback to the known-good version is a separate production write requiring explicit approval.
-10. After receiver verified, review failed Guesty delivery logs and request separate approval before manual replay. Do not assume retries will recover expired events.
+## Offline launch checks
 
-## Safety caveats
-- Changing repository `wrangler.toml` alone does not create or activate a Worker version.
-- `wrangler versions upload` or Cloudflare version APIs require independent verification of binding preservation; do not use unverified flags or mutate live settings.
-- Existing production deployment workflow currently expects a previously reviewed candidate; its generic preflight was designed for a disabled receiver. Do not reuse a disabled-only preflight as evidence that an enabled candidate is safe.
-- The presence of a binding is not proof its secret value is correct.
+Reviewed PR head `27302853fdf6370eff8bd2bb8e28321da1e16b20`. Local checks passed for signed webhook handling, signature rejection and timestamp checks, duplicate and event allowlist behavior, subscription creation gating, simulated booking request flow with the live gate off, exact-version preservation, and promotion and rollback safeguards. Both SQL migrations were exercised against in-memory SQLite through Node, including repeated migration, deduplication and event ordering. The booking table remained empty in the fixture.
+
+## Outstanding production checks
+
+1. Guesty Support found no pending or in-flight deliveries for the current endpoint. Its later recommendation to replace it conflicts with earlier guidance. Keep it disabled while Support confirms the supported procedure, signing-secret handoff, delivery start, and replacement replay behavior. See the [replacement and rollback plan](guesty-webhook-replacement-and-rollback.md).
+2. After those prerequisites are satisfied and the controlled test is authorized, verify the signed outbound event in Guesty's delivery log and exactly one matching archive row. Use the scoped procedure in [the messaging activation plan](guesty-webhook-activation-plan.md).
+3. The website's public booking request flow remains disabled. Any public booking launch requires a separate decision, review of the exact production booking configuration, and its own controlled production verification. The isolated inquiry and fixture results provide evidence for that review.
+4. Rollback and historical delivery replay require separate approval. An ambiguous production result calls for read-only reconciliation.
+
+## Change approvals
+
+A new Worker candidate requires separate explicit user approval. A regular `wrangler deploy` is **not acceptable** for this review. Promotion requires another explicit user approval after the candidate and rollback target are verified. Obtain separate approval before manual replay.

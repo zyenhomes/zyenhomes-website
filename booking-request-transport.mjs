@@ -33,6 +33,10 @@ export function createBookingRequestTransport({fetchImpl,endpoint=BOOKING_REQUES
       typeof data.requestId==="string"&&data.status==="received")
       return Object.freeze({submitted:true,requestId:data.requestId,
         confirmedReservation:false,duplicate:response.status===200});
+    if(response.status===202&&data?.status==="pending_review"&&
+      typeof data.requestId==="string"&&data.requestId)
+      return Object.freeze({submitted:false,reason:"uncertain_manual_review",
+        requestId:data.requestId,retryAutomatically:false});
     if(response.status===409)
       return Object.freeze({submitted:false,reason:"conflict_review_details",retryAutomatically:false});
     if(response.status===503)

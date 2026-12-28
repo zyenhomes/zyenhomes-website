@@ -1,0 +1,2 @@
+# V2 inquiry preparation
+Pinned V2 configuration and independent read-only rate plan verifier added. Existing V1 release pins remain unchanged; expired V1 workflows must not be reactivated. V2 registration SQL and strict readback prepared; atomic executor and V2 release wiring remain blocked pending exact rate plan and separate reviewed transaction design. A pair of SQL statements and post-read assertion are not by themselves atomic. Do not execute them independently. No live API, DB or Worker operation authorized.

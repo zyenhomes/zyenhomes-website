@@ -1,0 +1,32 @@
+name: Compare isolated privacy recovery checkpoint (read only)
+on:
+  pull_request:
+    types: [synchronize]
+    paths:
+      - '.github/workflows/inspect-isolated-privacy-recovery.yml'
+permissions: {}
+jobs:
+  compare_checkpoint:
+    if: ${{ github.repository == 'zyenhomes/zyenhomes-website' && github.event.pull_request.number == 214 && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fast-track/nonblocking-inquiry' && github.event.before == 'f23e8e30a68e6fe94962fc55fbbb7cb81069dc33' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: guesty-webhook-activation
+    concurrency:
+      group: zyenhomes-nonblocking-isolated-deployment
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/inspect-isolated-privacy-recovery.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISOLATED_PRIVACY_RECOVERY_KEY: ${{ secrets.ISOLATED_PRIVACY_RECOVERY_KEY }}
+          RECOVERY_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ISOLATED_UPLOAD_TOKEN: ${{ secrets.CLOUDFLARE_ISOLATED_UPLOAD_TOKEN }}
